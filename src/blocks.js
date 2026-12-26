@@ -86,6 +86,16 @@ export function withProps(rec, changes) {
   return block(format(rec.name, props));
 }
 
+/** The same block in another material: every property both blocks share is kept. */
+export function swapBlock(rec, name) {
+  const def = CAT.blocks[name];
+  if (!def) throw new Error(`Unknown block "${name}" in Minecraft ${CAT.version}. Did you mean: ${suggest(name).join(', ')}?`);
+  const props = { ...def.d };
+  if (name.endsWith('_leaves')) props.persistent = 'true';
+  for (const [k, vals] of def.s) if (vals.includes(rec.props[k])) props[k] = rec.props[k];
+  return block(format(name, props));
+}
+
 /** Resolve a material family such as "spruce", "stone_brick" or "deepslate_tile". */
 export function family(name) {
   const base = String(name).replace(/^minecraft:/, '').replace(/_(stairs|slab|planks|wall|fence)$/, '');

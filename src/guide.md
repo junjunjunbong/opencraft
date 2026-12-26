@@ -4,10 +4,10 @@ A build is a JSON spec: a palette, and parts made of operations. You design in a
 
 ## Way of working
 
-1. Decide size, style and palette before writing anything. Say them to the person in one or two lines.
+1. Call `get_player`. In survival mode the player's resources decide the palette and the size: see Survival below. Then decide size, style and palette before writing anything.
 2. `create_build` with the whole spec. It returns a picture and a list of problems.
 3. **Look at the picture critically, then fix it.** Use `look` from at least two opposite corners, and once cut open to check the inside. A first version is never the final one: do at least two rounds of `edit_build`.
-4. Give the person the viewer link and tell them what you made, in their language. Name parts in their language too, because the names appear in the viewer and in the building steps.
+4. Tell the person what you made, in their language, and give them the viewer link if you are not inside the OpenCraft app. Name parts in their language too, because the names appear in the viewer and in the building steps.
 
 ## Rebuilding from a screenshot or photo
 
@@ -18,6 +18,16 @@ A build is a JSON spec: a palette, and parts made of operations. You design in a
 5. Pass `reference_image` if you have a file path. Then `look` from the same angle as the picture and compare: outline first, then openings, then colours, then details. Fix the largest difference first and repeat until they agree.
 
 If several pictures show the same building, use each one to measure the sides it shows best.
+
+## Survival
+
+`get_player` lists what the player owns. Crafting, smelting and stonecutting are worked out for you, so 64 oak logs also count as 256 planks or their stairs, slabs, doors and fences.
+
+1. **Start from the resources.** Give the largest surfaces (roof, walls, floor) to the materials they own most of, and use scarce ones as accents. A 9x7 cottage takes about 150 wall blocks, 130 roof stairs and 60 floor blocks. A block of logs makes 4 planks, 6 planks make 4 stairs, and stone goes 1 to 1 through a stonecutter.
+2. **Use only what survival allows.** Bedrock, spawners, command blocks, infested blocks and the like cannot be had. Avoid blocks that need Silk Touch, such as mushroom_stem, grass_block in the build itself, ice or mushroom blocks, unless the player owns them.
+3. **Read the survival lines** in every result. Aim for 100 percent. If a few cheap things are missing, that is fine: name them. If a lot is missing, change the palette, make the build smaller, or call `fit_to_resources`, which swaps lacking materials for the closest-looking ones they can cover.
+4. If the player shows a picture of an inventory or a chest, record it with `set_player` first. Read every stack count.
+5. If no resources are recorded, design from common materials (logs, cobblestone, sand, wool) and tell the person that recording what they own gives an exact answer.
 
 ## What makes a build look good
 

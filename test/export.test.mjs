@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 process.env.OPENCRAFT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'opencraft-'));
+process.env.OPENCRAFT_NO_EXAMPLES = '1';
 const store = await import('../src/store.js');
 const { exportBuild, functions, installToWorld } = await import('../src/export.js');
 const b = store.save(JSON.parse(fs.readFileSync(new URL('../examples/cottage.json', import.meta.url))));

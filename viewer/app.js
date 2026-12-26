@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '/three/OrbitControls.js';
 import { initCatalog, block, isPlant } from '/src/blocks.js';
-import { materials } from '/src/build.js';
+import { materials, initItems } from '/src/items.js';
 import { mesh } from '/src/mesh.js';
 import { Atlas, tileFor, draw } from '/src/textures.js';
 import { ko } from '/src/names.js';

@@ -1,19 +1,25 @@
 {
   "name": "opencraft",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Design, inspect layer by layer, and place Minecraft builds through MCP",
   "bin": {
-    "opencraft": "src/server.js"
+    "opencraft": "bin/opencraft.js"
   },
   "scripts": {
-    "start": "node src/server.js",
-    "test": "node --test"
+    "start": "node bin/opencraft.js",
+    "mcp": "node src/server.js",
+    "test": "sh scripts/test.sh"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "cross-spawn": "^8.0.0",
     "three": "^0.188.0",
     "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

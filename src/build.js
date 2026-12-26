@@ -1,5 +1,5 @@
 // Compiles a build spec (parts made of architectural operations) into blocks.
-import { block, withProps, family, isAir, isPlant, DIRS, OPP, CW, CCW } from './blocks.js';
+import { block, withProps, swapBlock, family, isAir, isPlant, DIRS, OPP, CW, CCW } from './blocks.js';
 
 const LIMIT = 256;
 const MAX_BLOCKS = 1_500_000;
@@ -534,6 +534,8 @@ export function compile(spec) {
     try { run(c, p.ops); } catch (e) { e.message = `Part "${p.name ?? i + 1}" - ${e.message}`; throw e; }
   });
   if (!c.cells.size) throw new Error('The build is empty.');
+  // Swaps change materials after the design is finished, so any build can be fitted to what a player owns.
+  if (spec.swap) for (const cell of c.cells.values()) { const to = spec.swap[cell.rec.name]; if (to) cell.rec = swapBlock(cell.rec, to); }
   connect(c.cells);
 
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -556,17 +558,4 @@ export function compile(spec) {
     kinds: spec.parts.map(p => p.kind || ((p.ops || []).some(o => (o.type || o.op) === 'ground') ? 'terrain' : (p.ops || []).every(o => ['tree', 'scatter', 'path'].includes(o.type || o.op)) ? 'landscape' : 'build')), count: c.cells.size,
     warnings: review(c.cells).map(w => ({ ...w, at: w.at.map(p => [...p]) })),
   };
-}
-
-/** Items a player has to gather, most used first. */
-export function materials(b, filter = () => true) {
-  const m = new Map();
-  for (let i = 0; i < b.blocks.length; i++) {
-    if (!b.blocks[i] || !filter(i)) continue;
-    const r = block(b.palette[b.blocks[i]]);
-    if (r.props.half === 'upper' || r.props.part === 'head') continue; // one item places both halves
-    const item = r.name.replace(/^(soul_)?wall_torch$/, '$1torch').replace(/_wall_(sign|banner|hanging_sign)$/, '_$1').replace(/^potted_.+/, 'flower_pot').replace(/^water$/, 'water_bucket');
-    m.set(item, (m.get(item) || 0) + (r.props.type === 'double' ? 2 : +(r.props.candles || r.props.flower_amount || (r.name === 'snow' ? r.props.layers : 1) || 1)));
-  }
-  return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }

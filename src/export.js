@@ -3,36 +3,7 @@ import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { block, parseBlock, catalog, isPlant } from './blocks.js';
-
-// NBT ---------------------------------------------------------------------
-const T = { byte: 1, short: 2, int: 3, long: 4, bytes: 7, string: 8, list: 9, compound: 10, ints: 11, longs: 12 };
-const tag = Object.fromEntries(Object.keys(T).map(k => [k, v => ({ t: k, v })]));
-tag.list = (of, v) => ({ t: 'list', of, v });
-
-function payload(n, out) {
-  const num = (size, fn) => { const b = Buffer.alloc(size); fn(b); out.push(b); };
-  const len = l => num(4, b => b.writeInt32BE(l));
-  switch (n.t) {
-    case 'byte': return num(1, b => b.writeInt8(n.v));
-    case 'short': return num(2, b => b.writeUInt16BE(n.v));
-    case 'int': return num(4, b => b.writeInt32BE(n.v));
-    case 'long': return num(8, b => b.writeBigInt64BE(BigInt(n.v)));
-    case 'bytes': len(n.v.length); return out.push(Buffer.from(n.v));
-    case 'string': { const s = Buffer.from(n.v, 'utf8'); num(2, b => b.writeUInt16BE(s.length)); return out.push(s); }
-    case 'ints': len(n.v.length); return num(n.v.length * 4, b => n.v.forEach((x, i) => b.writeInt32BE(x, i * 4)));
-    case 'longs': len(n.v.length); return num(n.v.length * 8, b => n.v.forEach((x, i) => b.writeBigUInt64BE(x, i * 8)));
-    case 'list': num(1, b => b.writeUInt8(n.v.length ? T[n.of] : 0)); len(n.v.length); return n.v.forEach(x => payload(x, out));
-    case 'compound':
-      for (const [k, x] of Object.entries(n.v)) { num(1, b => b.writeUInt8(T[x.t])); payload(tag.string(k), out); payload(x, out); }
-      return out.push(Buffer.from([0]));
-  }
-}
-function nbt(name, root) {
-  const out = [Buffer.from([10])];
-  payload(tag.string(name), out);
-  payload(tag.compound(root), out);
-  return zlib.gzipSync(Buffer.concat(out));
-}
+import { tag, writeNbt as nbt } from './nbt.js';
 
 // Selection ---------------------------------------------------------------
 /** The build without its land (unless asked for), trimmed to the blocks that remain. */

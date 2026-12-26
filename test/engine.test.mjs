@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { initCatalog, block } from '../src/blocks.js';
-import { compile, materials } from '../src/build.js';
-initCatalog(JSON.parse(fs.readFileSync(new URL('../data/blocks.json', import.meta.url))));
+import { compile } from '../src/build.js';
+import { initItems, materials } from '../src/items.js';
+const data = f => JSON.parse(fs.readFileSync(new URL(`../data/${f}.json`, import.meta.url)));
+initCatalog(data('blocks'));
+initItems(data('items'));
 const one = (ops, extra) => compile({ parts: [{ name: 'p', ops }], ...extra });
 const at = (b, x, y, z) => b.palette[b.blocks[((y - b.origin[1]) * b.size[2] + (z - b.origin[2])) * b.size[0] + (x - b.origin[0])]];
 
