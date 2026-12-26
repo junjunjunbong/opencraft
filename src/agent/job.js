@@ -1,5 +1,8 @@
 // One request at a time: picks the provider, streams what it does to the viewer, and remembers the conversation.
-import { events, readJson, writeJson } from '../home.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HOME, events, readJson, writeJson } from '../home.js';
+import { session } from '../tools.js';
 import * as store from '../store.js';
 import { provider, settings, modelOf, check } from './providers.js';
 import { SYSTEM, request } from './prompt.js';
@@ -41,6 +44,13 @@ export async function start({ text, images = [], build = null }) {
 
 async function work(p, { text, images, build, chat, mine }, abort) {
   const j = job, versions = new Map(store.list().map(b => [b.id, b.version])), limit = setTimeout(() => abort.abort(), LIMIT);
+  // Tools read the pictures from files, wherever they run.
+  const shelf = path.join(HOME, 'pictures'), kept = build && store.reference(build);
+  fs.rmSync(shelf, { recursive: true, force: true });
+  fs.mkdirSync(shelf, { recursive: true });
+  Object.assign(session, { cameras: {}, used: null, pictures: images.map((i, n) => { const f = path.join(shelf, `${n + 1}.${i.type.split('/')[1]}`); fs.writeFileSync(f, Buffer.from(i.data, 'base64')); return f; }) });
+  // Changing a build that came from a picture: keep that picture at hand.
+  if (!images.length && kept) { session.pictures = [kept]; const cam = store.camera(build); if (cam) session.cameras[1] = cam; }
   const last = () => j.steps.at(-1);
   const on = e => {
     if (j.state !== 'running') return;
@@ -68,7 +78,9 @@ async function work(p, { text, images, build, chat, mine }, abort) {
   const home = j.saved || build;
   if (home) {
     const fresh = home !== build, said = j.steps.filter(s => s.kind === 'say').at(-1)?.text.trim(), old = fresh ? [] : chat;
-    if (fresh && images.length) try { store.reference(home, { data: Buffer.from(images[0].data, 'base64'), ext: `.${images[0].type.split('/')[1]}` }); } catch { /* the build matters more than its picture */ }
+    // A picture of an inventory is not what the build looks like.
+    const stock = j.steps.some(x => x.tool === 'set_player');
+    if (fresh && images.length && !stock && !store.reference(home)) try { store.reference(home, session.pictures[0]); } catch { /* the build matters more than its picture */ }
     writeJson(`chats/${home}.json`, [...old, mine, { who: 'ai', text: said || '', provider: p.name, state: j.state, error: j.error, time: Date.now() }].slice(-60));
   }
   tell(true);

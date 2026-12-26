@@ -1,0 +1,10 @@
+{ "camera": { "eye": [-15.5, 6.5, 19.5], "yaw": -36, "pitch": 9, "fov": 70 },
+  "spec": { "name": "Modern house", "seed": 5,
+  "parts": [
+    { "name": "land", "ops": [ { "type": "ground", "from": [-30, -20], "to": [26, 34], "y": 0, "depth": 3, "organic": false }, { "type": "box", "from": [-7, 0, 5], "to": [-1, 0, 9], "block": "smooth_stone" }, { "type": "box", "from": [2, 0, 6], "to": [8, 0, 10], "block": "water" } ] },
+    { "name": "house", "ops": [
+      { "type": "box", "mode": "walls", "from": [-7, 1, -5], "to": [7, 4, 4], "block": "white_concrete" }, { "type": "box", "from": [-7, 5, -5], "to": [7, 5, 4], "block": "white_concrete" },
+      { "type": "box", "from": [-6, 1, 4], "to": [-2, 3, 4], "block": "light_blue_stained_glass" }, { "type": "box", "from": [2, 1, 4], "to": [6, 3, 4], "block": "light_blue_stained_glass" }, { "type": "box", "from": [-1, 1, 4], "to": [1, 4, 4], "block": "gray_concrete" }, { "type": "door", "at": [0, 1, 4], "facing": "south", "block": "dark_oak_door" },
+      { "type": "box", "from": [-7, 2, -3], "to": [-7, 3, 1], "block": "light_blue_stained_glass" },
+      { "type": "box", "mode": "walls", "from": [-3, 6, -5], "to": [7, 9, 2], "block": "dark_oak_planks" }, { "type": "box", "from": [-4, 10, -6], "to": [8, 10, 3], "block": "white_concrete" }, { "type": "box", "from": [-1, 7, 2], "to": [5, 8, 2], "block": "light_blue_stained_glass" }, { "type": "box", "from": [-3, 7, -3], "to": [-3, 8, 0], "block": "light_blue_stained_glass" },
+      { "type": "box", "mode": "walls", "from": [-7, 6, -5], "to": [-4, 6, 4], "block": "glass_pane" } ] } ] } }

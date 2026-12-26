@@ -9,15 +9,19 @@ A build is a JSON spec: a palette, and parts made of operations. You design in a
 3. **Look at the picture critically, then fix it.** Use `look` from at least two opposite corners, and once cut open to check the inside. A first version is never the final one: do at least two rounds of `edit_build`.
 4. Tell the person what you made, in their language, and give them the viewer link if you are not inside the OpenCraft app. Name parts in their language too, because the names appear in the viewer and in the building steps.
 
-## Rebuilding from a screenshot or photo
+## Rebuilding from a picture
 
-1. **Find the scale.** In a game screenshot one block is one square: count them. Doors are 1 wide and 2 high, a player is just under 2 high, fences are 1 high. In a photo a door is about 2 m and a storey about 3 m: use 1 block per metre, or 3 blocks per 2 m for more detail.
-2. **Write down measurements first**: width, depth, wall height to the eaves, roof type, pitch and overhang, and the position of every opening counted from a corner.
-3. **Name the blocks you can recognise** and say which ones you are guessing. Match colour and texture, and use `$palette` names so a wrong guess is a one-line fix.
-4. **Say what the picture does not show.** The back and the inside are your own design, so tell the person that.
-5. Pass `reference_image` if you have a file path. Then `look` from the same angle as the picture and compare: outline first, then openings, then colours, then details. Fix the largest difference first and repeat until they agree.
+The goal is a build that lies exactly over the picture. Sizes guessed by eye are never good enough, so measure.
 
-If several pictures show the same building, use each one to measure the sides it shows best.
+1. **Look closely.** `look_at_picture` shows the whole picture with a ruler. Then zoom into every part: corners at the ground, eaves, roof ends, doors, windows. In a game screenshot one block is one texture tile, so count tiles along each wall and up each corner. In a photo a door is about 2 m and a storey about 3 m: use 1 block per metre, or 3 blocks per 2 m for more detail.
+2. **Set the frame.** Call the wall that faces the viewer most the south front. The side seen to its right is the east side, to its left the west side. The grass block is y 0, so walls start on the ground line at y 1. Write down width, depth, wall height, roof type, overhang and ridge from your counts.
+3. **Measure before you build.** Give `measure_picture` 6 to 10 sharp corners on both visible sides and at different heights: ground corners, eave corners, ridge ends, door corners. Points are corners in space: a wall whose last block is x 5 ends at x 6, and one whose top block is y 4 ends at y 5. A miss below 1 percent is good. If it is worse, a size or a point is wrong: follow the hints, zoom in, count again, and measure again. Never build on a poor fit.
+4. **Read positions, do not guess them.** With the camera known, `find` gives the place of any spot on a known plane: window and door corners on the front wall (its z), openings on the side wall (its x), the chimney, posts, paths on the ground (y 1). Do it for every opening, post and roof edge, many in one call, and round to whole blocks.
+5. **Build with `from_picture`, then compare.** Every save is laid over the picture. The pink outline must sit on the edges you see. Fix the largest gap first: outline, then roof steps, openings, colours, small details. Use `compare_picture` with a crop to check closely. Go on until the outline is within half a block everywhere.
+6. **Name the blocks** by colour and texture, through `$palette` names, so a wrong guess is a one-line fix.
+7. **Complete what is hidden.** Continue roof and walls in the same rhythm, repeat the window spacing, close the back, and give it a plausible inside. Tell the person which sides you inferred.
+
+Several pictures of one building: measure each with the same coordinates and its own `picture` number, and take every side from the picture that shows it best.
 
 ## Survival
 

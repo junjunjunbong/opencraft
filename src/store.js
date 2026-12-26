@@ -72,6 +72,13 @@ export function save(spec, id) {
   return load(id, v);
 }
 
+/** Where the picture a build was made from was taken, so the build can be laid over it. */
+export function camera(id, cam) {
+  const f = path.join(dir(id), 'camera.json');
+  if (cam) fs.writeFileSync(f, JSON.stringify(cam));
+  try { return JSON.parse(fs.readFileSync(f)); } catch { return null; }
+}
+
 const PICTURES = ['.png', '.jpg', '.jpeg', '.webp'];
 /** The picture a build was made from. Give a file, or { data, ext }, to set it. */
 export function reference(id, from) {

@@ -12,6 +12,7 @@ import { findItem } from './names.js';
 import { catalog, suggest } from './blocks.js';
 import { render, VIEWS } from './render.js';
 import { exportBuild, installToWorld, FORMATS } from './export.js';
+import { decode, ruled, solveCamera, betterProportions, project, locate, sideBySide, outlined } from './picture.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
 
@@ -55,6 +56,32 @@ function shot(b, { view, from_layer, to_layer, parts, hide_landscape, zoom, focu
   return render(build, { view, show, zoom, focus: focus?.map((v, a) => v - build.origin[a] + 0.5), width, height });
 }
 
+// Pictures to rebuild from. The app fills this before a chat starts; other MCP clients name a file themselves.
+export const session = { pictures: process.env.OPENCRAFT_PICTURES ? JSON.parse(process.env.OPENCRAFT_PICTURES) : [], cameras: {}, used: null };
+const opened = new Map();
+function picture(n = 1) {
+  const f = session.pictures[n - 1];
+  if (!f) throw new Error(session.pictures.length ? `There are ${session.pictures.length} pictures, numbered from 1.` : 'No picture is attached. Give the absolute path of a PNG or JPEG file as "path".');
+  if (!opened.has(f)) opened.set(f, decode(fs.readFileSync(f)));
+  return opened.get(f);
+}
+const buildOnly = b => i => kindOf(b, i) === 'build';
+/** The build next to its picture and drawn over it, when the camera of the picture is known. */
+function over(b, n, box, wide) {
+  const img = picture(n), cam = session.cameras[n], show = buildOnly(b.build);
+  return [text('Left: the picture. Right: the build from the same spot.'), image(sideBySide(img, b.build, cam, { box, w: wide ? 760 : 620 })), text('Pink: edges of the build drawn over the picture. They should lie on the edges in the picture. Fix the largest gap first.'), image(outlined(img, b.build, cam, { box, show, w: wide ? 1200 : 1000 }))];
+}
+/** What a save returns: laid over the picture when there is one, otherwise a plain view. */
+function result(b, view, from) {
+  const n = from || session.used;
+  if (n && session.pictures[n - 1]) {
+    session.used = n;
+    if (!store.reference(b.id)) store.reference(b.id, session.pictures[n - 1]);
+    if (session.cameras[n]) { store.camera(b.id, session.cameras[n]); return [text(summary(b)), ...over(b, n)]; }
+  }
+  return [text(summary(b)), image(shot(b, { view }))];
+}
+
 const op = z.object({ type: z.string() }).passthrough();
 const part = z.object({ name: z.string(), kind: z.enum(['build', 'landscape', 'terrain']).optional(), ops: z.array(op) });
 const id = z.string().describe('Build id, from create_build or list_builds');
@@ -92,12 +119,54 @@ export const TOOLS = [
 
   { name: 'create_build', annotations: WRITE, description: 'Create a build from a spec (see guide). Returns a summary, problems, what a survival player can afford, and a picture to check.',
     input: { name: z.string(), seed: z.number().int().optional(), palette: z.record(z.string(), z.string()).optional(), components: z.record(z.string(), z.array(op)).optional(), parts: z.array(part).min(1),
-      reference_image: z.string().optional().describe('Absolute path of the picture being rebuilt, shown next to the build in the viewer') },
-    run: ({ reference_image, ...spec }) => {
-      if (reference_image && !fs.existsSync(reference_image)) throw new Error(`No file at ${reference_image}`);
-      const b = store.save(spec);
-      if (reference_image) store.reference(b.id, reference_image);
-      return [text(summary(b)), image(shot(b, { view: 'south-east' }))];
+      from_picture: z.number().int().optional().describe('Number of the picture this build is made from, usually 1. Leave out for other builds') },
+    run: ({ from_picture, ...spec }) => { if (from_picture) picture(from_picture); return result(store.save(spec), 'south-east', from_picture); } },
+
+  { name: 'look_at_picture', annotations: READ, description: 'See an attached picture, whole or zoomed in, with a ruler in fractions of the whole picture. Zoom in to count blocks and to read exact positions for measure_picture.',
+    input: { picture: z.number().int().min(1).optional().describe('Which picture, 1 if left out'), crop: z.array(z.number()).length(4).optional().describe('[left, top, right, bottom] in fractions, such as [0.4, 0.3, 0.6, 0.6]'), path: z.string().optional().describe('Absolute path of a PNG or JPEG file, when the picture was not attached in the app') },
+    run: ({ picture: n, crop, path: file }) => {
+      if (file) { if (!fs.existsSync(file)) throw new Error(`No file at ${file}`); if (!session.pictures.includes(file)) session.pictures.push(file); n = session.pictures.indexOf(file) + 1; }
+      const img = picture(n), box = crop ? [Math.max(0, Math.min(crop[0], crop[2])), Math.max(0, Math.min(crop[1], crop[3])), Math.min(1, Math.max(crop[0], crop[2])), Math.min(1, Math.max(crop[1], crop[3]))] : [0, 0, 1, 1];
+      if (box[2] - box[0] < 0.01 || box[3] - box[1] < 0.01) throw new Error('That crop is too small.');
+      return [text(`Picture ${n || 1}, ${img.w}x${img.h}. The ruler counts from 0 at the left and top to 1 at the right and bottom of the whole picture.`), image(ruled(img, box))];
+    } },
+
+  { name: 'measure_picture', annotations: READ, description: 'Check sizes against a picture and read positions from it. Give points whose place in your plan and in the picture you know: it finds where the camera stood, says how well your sizes fit, and what would fit better. After that, "find" turns any spot in the picture into a block position on a wall or on the ground.',
+    input: { picture: z.number().int().min(1).optional(),
+      points: z.array(z.object({ at: z.array(z.number()).length(3).describe('[x, y, z] corner in space. A block at x 5 reaches from 5 to 6'), seen: z.array(z.number()).length(2).describe('[across, down] in fractions of the picture') })).max(20).optional().describe('6 to 10 sharp corners on both visible sides and at different heights'),
+      fov: z.number().min(10).max(120).optional().describe('Vertical field of view if known. Minecraft uses 70 unless the player changed it'),
+      find: z.array(z.object({ what: z.string().optional(), seen: z.array(z.number()).length(2), x: z.number().optional(), y: z.number().optional(), z: z.number().optional() })).max(40).optional().describe('Spots to locate, each with the plane it lies on: z for a south wall face, x for an east or west face, y for the ground or a flat top') },
+    run: ({ picture: n = 1, points, fov, find }) => {
+      const img = picture(n), aspect = img.w / img.h, out = [];
+      if (points?.length) {
+        const r = solveCamera(points, aspect, { fov }), pct = v => `${(v * 100).toFixed(1)}%`, good = r.error < 0.01;
+        session.cameras[n] = r.cam; session.used = n;
+        out.push(`Average miss: ${pct(r.error)} of the picture height. ${good ? 'Good: your sizes fit the picture.' : r.error < 0.02 ? 'Usable, but something is off by about a block.' : 'Poor: a size or a point is wrong. Do not build on this yet.'}`);
+        const worst = points.map((p, i) => ({ i, p, off: r.off[i] })).filter(w => w.off > Math.max(0.008, r.error * 1.3)).sort((a, b) => b.off - a.off).slice(0, 3);
+        for (const w of worst) { const [u, v] = project(r.cam, w.p.at, aspect); out.push(`- [${w.p.at.join(', ')}] would be seen at [${u.toFixed(3)}, ${v.toFixed(3)}], but you saw it at [${w.p.seen.map(x => x.toFixed(3)).join(', ')}]`); }
+        if (!good) for (const h of betterProportions(points, aspect, r, { fov }).slice(0, 2)) { const span = Math.max(...points.map(p => p.at['xyz'.indexOf(h.axis)])) - Math.min(...points.map(p => p.at['xyz'.indexOf(h.axis)])); out.push(`- It would fit better (${pct(h.error)}) if the building were ${h.scale.toFixed(2)} times as large ${h.name}: ${(span * h.scale).toFixed(1)} instead of ${span.toFixed(1)} blocks between your points.`); }
+        out.push(`Camera: standing at x ${r.cam.eye[0].toFixed(1)}, y ${r.cam.eye[1].toFixed(1)}, z ${r.cam.eye[2].toFixed(1)}, field of view ${r.cam.fov.toFixed(0)}.`);
+      }
+      const cam = session.cameras[n];
+      if (find?.length) {
+        if (!cam) throw new Error('Give points first, so the camera is known.');
+        for (const f of find) {
+          const p = locate(cam, f.seen, f, aspect), name = f.what || `[${f.seen.join(', ')}]`;
+          out.push(p ? `${name}: x ${p[0].toFixed(2)}, y ${p[1].toFixed(2)}, z ${p[2].toFixed(2)}` : `${name}: not on that plane`);
+        }
+      }
+      if (!out.length) throw new Error('Give points, find, or both.');
+      return [text(out.join('\n'))];
+    } },
+
+  { name: 'compare_picture', annotations: READ, description: 'Lay a build over the picture it is made from, whole or zoomed in, from the exact spot the picture was taken. Needs measure_picture first.',
+    input: { id, picture: z.number().int().min(1).optional(), crop: z.array(z.number()).length(4).optional().describe('[left, top, right, bottom] in fractions of the picture') },
+    run: ({ id: name, picture: n, crop }) => {
+      const b = store.load(name), k = n || session.used || 1;
+      if (!session.pictures.length && store.reference(name)) session.pictures.push(store.reference(name));
+      session.cameras[k] ||= store.camera(name);
+      if (!session.cameras[k]) throw new Error('The camera is not known yet. Call measure_picture with points first.');
+      return over(b, k, crop, true);
     } },
 
   { name: 'edit_build', annotations: WRITE, description: 'Change a build and save it as a new version. Parts are matched by name: a known name is replaced, a new name is added.',
@@ -115,8 +184,7 @@ export const TOOLS = [
       if (a.seed !== undefined) spec.seed = a.seed;
       if (a.clear_swaps) delete spec.swap;
       if (JSON.stringify(spec) === JSON.stringify(old)) throw new Error('Nothing changed. Give set_parts, remove_parts, set_palette, set_components, order, name or seed.');
-      const b = store.save(spec, a.id);
-      return [text(summary(b)), image(shot(b, { view: a.view || 'south-east' }))];
+      return result(store.save(spec, a.id), a.view || 'south-east');
     } },
 
   { name: 'look', annotations: READ, description: 'Pictures of a build from any side, cut open, or close up. Use it to check your own work.',

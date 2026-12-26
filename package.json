@@ -16,6 +16,8 @@
     "@anthropic-ai/sdk": "^1.25.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "cross-spawn": "^8.0.0",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
     "three": "^0.188.0",
     "zod": "^4.6.7"
   },

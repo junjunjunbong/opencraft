@@ -7,12 +7,12 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'cross-spawn';
 import { HOME } from '../home.js';
-import { viewer } from '../tools.js';
+import { viewer, session } from '../tools.js';
 import { check, cleanEnv, modelOf, GROK_ENV } from './providers.js';
 import { AgentError } from './api.js';
 
 const SERVER = fileURLToPath(new URL('../server.js', import.meta.url));
-const serverEnv = () => ({ OPENCRAFT_HOME: HOME, OPENCRAFT_VIEWER: viewer.url || 'http://localhost:4180/' });
+const serverEnv = () => ({ OPENCRAFT_PICTURES: JSON.stringify(session.pictures), OPENCRAFT_HOME: HOME, OPENCRAFT_VIEWER: viewer.url || 'http://localhost:4180/' });
 const short = name => name.replace(/^mcp__opencraft__|^opencraft__/, '');
 
 async function start(id, build, { signal, env = {} }) {
@@ -98,7 +98,7 @@ export async function runGrok({ p: info, system, prompt, images, on, signal }) {
     // The profile leaves only the two tools Grok uses to reach MCP servers.
     const f = path.join(dir, 'opencraft.md');
     fs.writeFileSync(f, `---\nname: opencraft\ndescription: Designs Minecraft builds with the OpenCraft tools\ntools: search_tool, use_tool\n---\n${system}\n`);
-    return { args: ['agent', '--no-leader', ...(modelOf(info) ? ['--model', modelOf(info)] : []), '--agent-profile', f, 'stdio'] };
+    return { args: ['agent', '--no-leader', '--reasoning-effort', 'high', ...(modelOf(info) ? ['--model', modelOf(info)] : []), '--agent-profile', f, 'stdio'] };
   }, { signal, env: GROK_ENV });
   let n = 0, speaking = false;
   const waiting = new Map(), send = m => run.p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);

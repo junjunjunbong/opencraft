@@ -15,9 +15,13 @@ export const VIEWS = {
 
 const SUN = norm([-0.45, 0.8, 0.55]);
 
-/** view: a name from VIEWS or [yaw, pitch] in degrees. show: filter by block index. */
-export function render(b, { view = 'south-east', width = 900, height = 640, show, zoom = 1, focus, shadows = true } = {}) {
-  const v = Array.isArray(view) ? view : VIEWS[view];
+/**
+ * view: a name from VIEWS or [yaw, pitch] in degrees, framed to fit. show: filter by block index.
+ * camera: { eye, yaw, pitch, fov } in spec coordinates, to draw from one exact spot like a photo.
+ * raw: return pixels with depth and face numbers instead of a PNG.
+ */
+export function render(b, { view = 'south-east', width = 900, height = 640, show, zoom = 1, focus, shadows = true, camera, raw = false } = {}) {
+  const v = camera ? [camera.yaw, camera.pitch] : Array.isArray(view) ? view : VIEWS[view];
   if (!v) throw new Error(`Unknown view "${view}". Use one of: ${Object.keys(VIEWS).join(', ')}, or [yaw, pitch].`);
   const atlas = new Atlas(), m = mesh(b, atlas, { show }), SS = 2, W = width * SS, H = height * SS;
   const [yaw, pitch] = v.map(a => (a * Math.PI) / 180);
@@ -29,15 +33,15 @@ export function render(b, { view = 'south-east', width = 900, height = 640, show
   for (const s of [m.solid, m.clear]) for (let i = 0; i < s.pos.length; i += 3) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], s.pos[i + a]); hi[a] = Math.max(hi[a], s.pos[i + a]); }
   if (lo[0] > hi[0]) throw new Error('Nothing to draw in this selection.');
   const mid = focus || lo.map((l, a) => (l + hi[a]) / 2), rad = Math.hypot(...hi.map((h, a) => h - lo[a])) / 2;
-  const dist = rad * 4.5, eye = mid.map((c, a) => c + dir[a] * dist);
+  const dist = rad * 4.5, eye = camera ? camera.eye.map((e, a) => e - b.origin[a]) : mid.map((c, a) => c + dir[a] * dist);
   const project = (p, f) => { const d = sub(p, eye), z = -dot(d, dir); return [(dot(d, right) / z) * f, (-dot(d, up) / z) * f, z]; };
   let ex = 0, ey = 0, ox = 0, oy = 0;
-  if (!focus) {
+  if (camera) { /* the camera already says what is in the frame */ } else if (!focus) {
     const c = [1e9, -1e9, 1e9, -1e9];
     for (let i = 0; i < 8; i++) { const q = project([i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]], 1); c[0] = Math.min(c[0], q[0]); c[1] = Math.max(c[1], q[0]); c[2] = Math.min(c[2], q[1]); c[3] = Math.max(c[3], q[1]); }
     ex = (c[1] - c[0]) / 2; ey = (c[3] - c[2]) / 2; ox = (c[0] + c[1]) / 2; oy = (c[2] + c[3]) / 2;
   } else ex = ey = rad / dist;
-  const f = Math.min(W / 2 / ex, H / 2 / ey) * 0.95 * zoom;
+  const f = camera ? H / 2 / Math.tan((camera.fov * Math.PI) / 360) : Math.min(W / 2 / ex, H / 2 / ey) * 0.95 * zoom;
 
   // Shadow map: depth of the nearest surface seen from the sun.
   const sr = norm(cross([0, 1, 0], SUN)), su = cross(SUN, sr), SM = 1400, sm = new Float32Array(SM * SM).fill(-1e9), ss = SM / (rad * 2.1);
@@ -67,7 +71,7 @@ export function render(b, { view = 'south-east', width = 900, height = 640, show
     });
   });
 
-  const col = new Float32Array(W * H * 3), depth = new Float32Array(W * H).fill(1e9);
+  const col = new Float32Array(W * H * 3), depth = new Float32Array(W * H).fill(1e9), face = raw ? new Uint8Array(W * H) : null;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const g = y / H, o = (y * W + x) * 3; col[o] = 176 + g * 50; col[o + 1] = 205 + g * 28; col[o + 2] = 232 + g * 10; }
 
   const paint = (s, blend) => {
@@ -78,6 +82,8 @@ export function render(b, { view = 'south-east', width = 900, height = 640, show
       if (dot(nrm, sub(eye, pts[0])) <= 0) continue;
       const t = atlas.tiles[s.tile[q]], uv = s.uv.slice(q * 8, q * 8 + 8), li = s.light.slice(q * 4, q * 4 + 4), nn = norm(nrm), facing = dot(nn, SUN);
       const P = pts.map(p => { const r = project(p, f); return [r[0] - ox * f + W / 2, r[1] - oy * f + H / 2, 1 / r[2]]; });
+      if (camera && P.some(p => p[2] <= 0 || p[2] > 8)) continue; // behind the camera, or right in front of it
+      const code = face && 1 + (Math.abs(nn[0]) > 0.9 ? 0 : Math.abs(nn[1]) > 0.9 ? 2 : Math.abs(nn[2]) > 0.9 ? 4 : 6) + (nn[0] + nn[1] + nn[2] > 0 ? 1 : 0);
       const S = pts.map(p => sun(p.map((v2, a) => v2 + nn[a] * 0.06)));
       for (const [i, j, k] of [[0, 1, 2], [0, 2, 3]]) tri([P[i], P[j], P[k]], W, H, (x, y, a, b2, c) => {
         const iz = a * P[i][2] + b2 * P[j][2] + c * P[k][2], z = 1 / iz, o = y * W + x;
@@ -98,6 +104,7 @@ export function render(b, { view = 'south-east', width = 900, height = 640, show
         const g = o * 3, warm = l > 0.9 ? 1.02 : 1;
         for (let h = 0; h < 3; h++) { const v2 = t.px[e + h] * l * (h === 0 ? warm : h === 2 ? 2 - warm : 1); col[g + h] = blend ? col[g + h] * (1 - al) + v2 * al : v2; }
         if (!blend) depth[o] = z;
+        if (face && (!blend || z < depth[o])) face[o] = code;
       });
     }
   };
@@ -110,15 +117,20 @@ export function render(b, { view = 'south-east', width = 900, height = 640, show
     for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) s += Math.min(255, col[((y * SS + j) * W + x * SS + i) * 3 + h]);
     out[(y * width + x) * 3 + h] = s / (SS * SS);
   }
-  return png(out, width, height);
+  if (raw) {
+    const d = new Float32Array(width * height), n = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const o = y * SS * W + x * SS; d[y * width + x] = depth[o]; n[y * width + x] = face[o]; }
+    return { w: width, h: height, rgb: out, depth: d, face: n };
+  }
+  return encodePng(out, width, height);
 }
 
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 const crc = buf => { let c = 0xffffffff; for (const v of buf) c = CRC[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-function png(rgb, w, h) {
+export function encodePng(rgb, w, h) {
   const chunk = (type, data) => { const o = Buffer.alloc(12 + data.length); o.writeUInt32BE(data.length, 0); o.write(type, 4, 'latin1'); data.copy(o, 8); o.writeUInt32BE(crc(o.subarray(4, 8 + data.length)), 8 + data.length); return o; };
   const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
   const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y++) rgb.copy(raw, y * (w * 3 + 1) + 1, y * w * 3, (y + 1) * w * 3);
+  for (let y = 0; y < h; y++) raw.set(rgb.subarray(y * w * 3, (y + 1) * w * 3), y * (w * 3 + 1) + 1);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
 }
