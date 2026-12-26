@@ -159,6 +159,7 @@ export const TOOLS = [
         if (use === better) {
           out.push(sure ? 'Sizes measured from the block grid in the picture. Use these numbers from now on, also where they differ from your guess:' : 'Sizes that fit your points best:');
           for (const [a, l] of better.changes.entries()) out.push(`- ${'xyz'[a]}: ${l.map(([x, y]) => (x === y ? `${x} stays` : `${x} becomes ${y}`)).join(', ')}`);
+          if (better.mirrored) out.push('Your z ran away from the viewer. It must grow towards the south front, so it is turned round above.');
           walls.push(...mainWalls(pts));
         } else out.push(`Your sizes miss the picture by ${pct(plain.error)} of its height${plain.error < 0.008 ? ': good, keep them.' : '.'}`);
         const far = pts.map((p, i) => ({ p, off: use.off[i] })).filter(w => w.off > 0.02).sort((a, b) => b.off - a.off).slice(0, 3);

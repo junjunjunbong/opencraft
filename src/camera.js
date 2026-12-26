@@ -333,7 +333,14 @@ function whole(d, fixed) {
  * coordinates given as equal stay equal, apart from that every one may move. look: the direction from orient().
  * Returns the corrected points with their camera, or null when the picture does not settle it.
  */
-export function solveSizes(points, aspect, { img, look, fov } = {}) {
+export function solveSizes(points, aspect, options = {}) {
+  const straight = solve(points, aspect, options);
+  // Some count depth away from the viewer instead of towards the south. Then the points only make sense mirrored.
+  const back = options.look && solve(points.map(p => ({ ...p, at: [p.at[0], p.at[1], -p.at[2]] })), aspect, options);
+  if (!back || (straight && straight.cost < back.cost * 2.5)) return straight;
+  return { ...back, mirrored: true, changes: back.changes.map((l, a) => (a === 2 ? l.map(([x, y]) => [-x, y]).reverse() : l)) };
+}
+function solve(points, aspect, { img, look, fov } = {}) {
   if (points.length < 5) return null;
   const { vals, at, n } = layout(points);
   if (vals.filter(v => v.length > 1).length < 2) return null;
@@ -344,8 +351,9 @@ export function solveSizes(points, aspect, { img, look, fov } = {}) {
   }
   const t = Math.tan(rad(look.fov) / 2), place = v => points.map((p, i) => ({ at: at[i].map((k, a) => v[n[a] + k]), seen: p.seen })), size = 3 + vals.flat().length, all = Array.from({ length: size }, (_, i) => i);
   // Pixels say nothing about scale. Short lengths do: nobody misjudges a door of two blocks, but everybody misjudges a wall of twelve.
-  const steps = vals.flatMap((l, a) => l.slice(1).map((x, k) => { const g = x - l[k]; return [n[a] + k, g, g <= 2 ? 0.004 : g <= 4 ? 0.0012 : 0.0003]; }));
-  const hold = v => steps.map(([k, g, f]) => (f * (v[k + 1] - v[k] - g)) / g), camera = (v, yaw) => ({ eye: v.slice(0, 3), yaw, pitch: look.pitch, fov: look.fov });
+  const steps = vals.flatMap((l, a) => l.slice(1).map((x, k) => { const g = x - l[k]; return [n[a] + k, g, g <= 2 ? 0.0012 : g <= 4 ? 0.0008 : 0.0004]; }));
+  // The order of the coordinates is certain, so a solution that turns the building inside out is none.
+  const hold = v => steps.flatMap(([k, g, f]) => { const x = (v[k + 1] - v[k]) / g; return [f * (x - 1), Math.max(0, 0.25 - x) * 0.3]; }), camera = (v, yaw) => ({ eye: v.slice(0, 3), yaw, pitch: look.pitch, fov: look.fov });
   const off = (v, yaw, weight) => {
     const { back, right, up } = axes(rad(yaw), rad(look.pitch)), out = [];
     points.forEach((p, i) => {
@@ -386,7 +394,7 @@ export function solveSizes(points, aspect, { img, look, fov } = {}) {
   const eye = v.slice(0, 3), solved = vals.map((l, a) => l.map((_, k) => v[n[a] + k])), anchor = vals.map((l, a) => { if (a === 1) return 0; const uses = l.map((_, k) => at.filter(q => q[a] === k).length); return uses.indexOf(Math.max(...uses)); });
   // Seen from the eye, a building twice as large and twice as far looks the same. The block grid on its walls tells which
   // one it is, together with corners having to sit on whole blocks.
-  const scales = Array.from({ length: 210 }, (_, i) => 0.6 * Math.exp((i * Math.log(1.7 / 0.6)) / 209)), walls = [];
+  const scales = Array.from({ length: 280 }, (_, i) => 0.6 * Math.exp((i * Math.log(2.4 / 0.6)) / 279)), walls = [];
   if (img) {
     const cam = camera(v, yaw);
     for (const a of [2, 0]) solved[a].forEach((value, k) => {
@@ -459,5 +467,5 @@ export function solveSizes(points, aspect, { img, look, fov } = {}) {
     }
   }
   const out = points.map((p, i) => ({ at: at[i].map((k, a) => sizes[a][k]), seen: p.seen })), gaps = out.map(p => { const q = project(cam, p.at, aspect); return Math.hypot((q[0] - p.seen[0]) * aspect, q[1] - p.seen[1]); });
-  return { cam, points: out, off: gaps, error: Math.sqrt(sum2(gaps) / gaps.length), missed, edges, scale: s, tries: tries.slice(0, 3), exact, changes: vals.map((l, a) => l.map((x, k) => [x, sizes[a][k]])) };
+  return { cost: sides[0].e, cam, points: out, off: gaps, error: Math.sqrt(sum2(gaps) / gaps.length), missed, edges, scale: s, tries: tries.slice(0, 3), exact, changes: vals.map((l, a) => l.map((x, k) => [x, sizes[a][k]])) };
 }
