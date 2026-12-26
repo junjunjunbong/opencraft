@@ -12,6 +12,7 @@ class Bench {
     this.made = new Map();
     this.total = new Map([['short', 0]]);
     this.log = [];
+    this.keep = new Map(); // what the build itself still needs, so crafting uses other wood first
     this.fresh();
   }
   /** Start a new request: look again at what the remaining stock can still become. */
@@ -34,7 +35,7 @@ class Bench {
     n = this.take(item, n);
     if (!n) return;
     if (collect(item) === 'no') return this.miss(item, n);
-    const loop = path.includes(item);
+    const loop = path.includes(item), usual = usualRecipe(item);
     if (!loop && this.reach.has(item) && path.length < 9) {
       let best = null;
       for (const j of recipeOrder(item).slice(0, 6)) {
@@ -48,10 +49,9 @@ class Bench {
         this.undo(mark);
         if (!best || lack < best.lack) best = { lack, j };
       }
-      // Partly covered still beats starting from nothing.
-      if (best && best.lack < n * costOf(item) - 1e-6) return this.craft(item, n, best.j, path);
+      // Partly covered still beats starting from nothing, except for things players simply dig up: nobody makes andesite out of quartz.
+      if (best && usual >= 0 && best.lack < n * costOf(item) - 1e-6) return this.craft(item, n, best.j, path);
     }
-    const usual = usualRecipe(item);
     if (usual < 0 || loop) this.miss(item, n); else this.craft(item, n, usual, path);
   }
 
@@ -66,8 +66,9 @@ class Bench {
   ingredient(k, n, path) {
     const alts = alternatives(k);
     if (alts.length === 1) return this.get(alts[0], n, path);
-    for (const a of [...alts].sort((x, y) => (this.stock.get(y) || 0) - (this.stock.get(x) || 0))) if (!(n = this.take(a, n))) return;
-    const open = alts.filter(a => !path.includes(a)).sort((x, y) => costOf(x) - costOf(y));
+    const spare = a => Math.max(0, (this.stock.get(a) || 0) - Math.max(0, this.keep.get(a) || 0));
+    for (const a of [...alts].sort((x, y) => spare(y) - spare(x))) { const t = Math.min(n, spare(a)); if (t) { this.take(a, t); n -= t; } if (!n) return; }
+    const open = alts.filter(a => !path.includes(a)).sort((x, y) => (this.keep.get(x) > 0) - (this.keep.get(y) > 0) || costOf(x) - costOf(y));
     let best = null;
     for (const a of open.filter(x => this.reach.has(x)).slice(0, 5)) {
       if (this.tries++ > 150) break; // the same budget as recipes, or choices multiply at every level
@@ -118,6 +119,7 @@ export const CAN = 1, CANNOT = 2;
  */
 export function simulate(b, stock, steps = stepsOf(b)) {
   const bench = new Bench(stock), state = new Uint8Array(b.blocks.length), recs = b.palette.map(block), need = recs.map(itemsFor), carried = new Set(), dry = new Set();
+  for (const s of steps) for (const i of s.cells) for (const [item, n] of need[b.blocks[i]]) bench.keep.set(item, (bench.keep.get(item) || 0) + n);
   let placed = 0, total = 0;
   const report = steps.map(s => {
     const groups = new Map(), lacking = new Map();
@@ -125,6 +127,7 @@ export function simulate(b, stock, steps = stepsOf(b)) {
     for (const i of s.cells) { const q = need[b.blocks[i]]; if (!q.length) continue; const k = q.join('+'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
     for (const cells of groups.values()) {
       const q = need[b.blocks[cells[0]]];
+      for (const [item, each] of q) bench.keep.set(item, bench.keep.get(item) - each * cells.length);
       const attempt = (n, keep) => {
         const mark = bench.log.length, before = bench.short, picked = [];
         bench.fresh();
@@ -225,10 +228,10 @@ function unlike(a, b) {
  */
 export function fit(b, stock) {
   const steps = stepsOf(b, i => kindOf(b, i) === 'build'), { state } = simulate(b, stock, steps), recs = b.palette.map(block);
-  const groups = new Map(), fixed = [];
+  const groups = new Map();
   for (const s of steps) for (const i of s.cells) {
     const r = recs[b.blocks[i]], g = groupOf(r.name);
-    if (!g) { fixed.push(i); continue; }
+    if (!g) continue; // chests, beds and the like take whatever wood is left
     if (!groups.has(g)) groups.set(g, { kind: g.split(':')[0], cells: [], short: 0, names: new Set() });
     const e = groups.get(g);
     e.cells.push(i); e.names.add(r.name);
@@ -239,7 +242,6 @@ export function fit(b, stock) {
   // Whatever already works keeps its materials.
   const ok = [...groups.values()].filter(g => !g.short), bad = [...groups.values()].filter(g => g.short).sort((x, y) => y.cells.length - x.cells.length);
   for (const g of ok) spend(count(g.cells));
-  spend(count(fixed));
   const swap = {}, changes = [];
   for (const g of bad) {
     const names = [...g.names], big = names.map(n => [n, g.cells.filter(i => recs[b.blocks[i]].name === n).length]);

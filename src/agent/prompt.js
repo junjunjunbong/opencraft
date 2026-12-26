@@ -20,6 +20,7 @@ ${GUIDE}`;
 export function request(text, { build, chat = [], pictures = 0 }) {
   const p = getPlayer(), odd = new Set(strangers(p)), own = Object.entries(p.items).filter(([n]) => !odd.has(n)).sort((a, b) => b[1] - a[1]), out = [`Mode: ${p.mode}.`];
   if (p.mode === 'survival') out.push(own.length ? `The player owns: ${own.slice(0, 120).map(([n, c]) => `${c} ${n}`).join(', ')}.` : 'The player has not recorded what they own.');
+  if (p.source?.type === 'world') out.push(`Those resources were read from the world "${p.source.name}" at ${p.source.path}. If they ask to put a build into their world, this is the one.`);
   if (build) {
     const b = store.load(build);
     out.push(`Open in the viewer: id "${b.id}", named "${b.build.name}", ${b.build.size.join('x')}, parts: ${b.build.partNames.join(', ')}. Palette: ${JSON.stringify(b.spec.palette || {})}.`);

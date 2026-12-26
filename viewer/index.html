@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenCraft</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%2376a04d' d='M8 1l7 3.5L8 8 1 4.500z'/%3E%3Cpath fill='%23866043' d='M1 4.500L8 8v7l-7-3.500z'/%3E%3Cpath fill='%236b4a31' d='M15 4.500L8 8v7l7-3.500z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 <script type="importmap">{ "imports": { "three": "/three/three.module.js" } }</script>
 </head>
@@ -12,48 +13,83 @@
   <canvas id="view" aria-label="건축물 3D 보기"></canvas>
 
   <header id="bar">
-    <select id="builds" aria-label="건축물 고르기"></select>
-    <span id="facts"></span>
+    <div id="what">
+      <select id="builds" aria-label="건축물 고르기"></select>
+      <span id="facts"></span>
+    </div>
+    <div id="game" role="radiogroup" aria-label="게임 모드">
+      <button type="button" role="radio" data-game="creative">크리에이티브</button>
+      <button type="button" role="radio" data-game="survival">서바이벌</button>
+    </div>
   </header>
 
-  <nav id="modes" role="tablist" aria-label="보기 방식">
-    <button role="tab" data-mode="all">전체</button>
-    <button role="tab" data-mode="layer">층별</button>
-    <button role="tab" data-mode="explode">분해</button>
-    <button role="tab" data-mode="steps">따라 짓기</button>
-  </nav>
+  <div id="foot">
+    <nav id="modes" role="tablist" aria-label="보기 방식">
+      <button type="button" role="tab" data-mode="all">전체</button>
+      <button type="button" role="tab" data-mode="layer">층별</button>
+      <button type="button" role="tab" data-mode="explode">분해</button>
+      <button type="button" role="tab" data-mode="steps">따라 짓기</button>
+    </nav>
+    <label id="ghostBox" hidden><input id="ghost" type="checkbox" checked>모자란 블록 흐리게</label>
+    <label id="gapBox" hidden>층 간격<input id="gap" type="range" min="0" max="6" step="0.1" value="1"></label>
+  </div>
 
   <div id="scrub" hidden>
-    <button id="up" aria-label="한 층 위로">+</button>
+    <button type="button" id="up" aria-label="한 층 위로">+</button>
     <input id="level" type="range" min="0" value="0" aria-label="층">
-    <button id="down" aria-label="한 층 아래로">−</button>
+    <button type="button" id="down" aria-label="한 층 아래로">−</button>
     <output id="levelText"></output>
   </div>
 
-  <div id="gapBox" hidden><label for="gap">층 간격</label><input id="gap" type="range" min="0" max="6" step="0.1" value="1"></div>
-
-  <section id="step" hidden aria-live="polite">
-    <button id="prev" aria-label="이전 단계">‹</button>
-    <div id="stepBody"><strong id="stepTitle"></strong><span id="stepInfo"></span><ul id="stepItems"></ul></div>
-    <button id="next" aria-label="다음 단계">›</button>
+  <section id="step" hidden>
+    <button type="button" id="prev" aria-label="이전 단계">‹</button>
+    <div id="stepBody">
+      <p><strong id="stepTitle"></strong><span id="stepInfo"></span></p>
+      <ul id="stepItems"></ul>
+      <p id="stepState" hidden></p>
+    </div>
+    <button type="button" id="next" aria-label="다음 단계">›</button>
+    <button type="button" id="play">짓는 과정 재생</button>
     <progress id="stepBar" max="1" value="0"></progress>
   </section>
 
   <img id="ref" alt="참고한 원본 그림" hidden>
-  <div id="empty" hidden><strong>아직 건축물이 없습니다</strong><span>Claude에게 만들고 싶은 건물을 말하거나 캡처를 보여주세요.</span></div>
+  <p id="toast" role="status" hidden></p>
 </main>
 
 <aside id="panel">
   <section id="planBox" hidden>
     <h2 id="planTitle">평면도</h2>
     <canvas id="plan"></canvas>
-    <p id="planHover">칸에 마우스를 올리면 블록 이름이 나옵니다</p>
+    <p id="planHover"></p>
   </section>
-  <section><h2>구성</h2><ul id="parts"></ul></section>
-  <section><h2 id="matTitle">재료</h2><ul id="mats"></ul></section>
-  <section id="warnBox" hidden><h2>확인할 점</h2><ul id="warns"></ul></section>
-  <section id="exportBox"><h2>게임으로 가져가기</h2><div id="exports"></div></section>
+  <div id="tabs" role="tablist" aria-label="작업">
+    <button type="button" role="tab" data-tab="make" aria-controls="make">만들기</button>
+    <button type="button" role="tab" data-tab="items" aria-controls="items">재료</button>
+    <button type="button" role="tab" data-tab="parts" aria-controls="parts">구성</button>
+  </div>
+
+  <div id="make" class="page" role="tabpanel">
+    <div id="thread" aria-live="polite"></div>
+    <form id="composer">
+      <div id="target"></div>
+      <div id="pics"></div>
+      <textarea id="ask" rows="3" aria-label="짓고 싶은 것" placeholder="짓고 싶은 것을 적거나 캡처를 붙여넣으세요"></textarea>
+      <div class="row">
+        <button type="button" id="attach" class="quiet">사진 추가</button>
+        <button type="button" id="who" class="quiet"></button>
+        <button type="submit" id="send" class="main">보내기</button>
+      </div>
+      <input id="file" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+    </form>
+  </div>
+
+  <div id="items" class="page" role="tabpanel" hidden></div>
+  <div id="parts" class="page" role="tabpanel" hidden></div>
 </aside>
+
+<dialog id="connect" aria-labelledby="connectTitle"></dialog>
+<dialog id="worlds" aria-labelledby="worldsTitle"></dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

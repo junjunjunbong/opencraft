@@ -71,7 +71,7 @@ export function searchItems(text, n = 8) {
   const q = squash(text);
   if (!q) return [];
   const score = i => { const a = squash(ko(i)), b = squash(i); return a === q || b === q ? 0 : a.startsWith(q) || b.startsWith(q) ? 1 : a.includes(q) || b.includes(q) ? 2 : 9; };
-  return itemData().items.map(i => [score(i), ko(i).length, i]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(x => x[2]);
+  return itemData().items.map(i => [score(i) * 10 + (score(i) ? (/_log$|_stem$|_planks$|^cobble|^stone$/.test(i) ? 0 : /_(wood|hyphae|button|pressure_plate|sign|banner|candle)$|^stripped|^infested|^waxed/.test(i) ? 2 : 1) : 0), ko(i).length, i]).filter(x => x[0] < 90).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(x => x[2]);
 }
 
 /** Reads lists such as "참나무 원목 64, 조약돌 3세트, dirt x120". */

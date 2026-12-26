@@ -41,6 +41,11 @@ test('raw needs name things players really collect', () => {
   assert.equal(collect('mushroom_stem'), 'silk');
   assert.deepEqual(plan(need({ mushroom_stem: 3 }), {}).tools, ['silk']);
 });
+test('stone that is dug up is never made from something harder to get', () => {
+  assert.deepEqual(missing({ andesite: 40 }, { cobblestone: 500 }), { andesite: 40 });
+  assert.deepEqual(missing({ andesite: 40 }, { cobblestone: 20, diorite: 20 }), {}, 'unless everything is already there');
+  assert.deepEqual(missing({ polished_andesite_stairs: 10 }, { cobblestone: 64 }), { andesite: 10 });
+});
 test('no cycles and no endless search with a full chest', () => {
   const all = Object.fromEntries(data('items').items.map(i => [i, 1])), t = Date.now();
   plan(need(Object.fromEntries(data('items').items.map(i => [i, 3]))), all);
@@ -72,6 +77,11 @@ test('fitting swaps to the closest owned material and keeps the design', () => {
   assert.equal(after.count, b.count);
   assert.equal(f.swap.mangrove_stairs && f.swap.mangrove_stairs.endsWith('_stairs'), true);
   assert.deepEqual(after.warnings, []);
+});
+test('crafting leaves alone what the build itself needs', () => {
+  const b = compile({ parts: [{ name: 'a', ops: [{ type: 'box', from: [0, 0, 0], to: [3, 0, 0], block: 'chest' }, { type: 'box', from: [0, 1, 0], to: [9, 1, 1], block: 'birch_planks' }] }] });
+  assert.equal(simulate(b, { birch_planks: 25, spruce_log: 9 }).share, 1, 'the chests are made of spruce');
+  assert.equal(simulate(b, { birch_planks: 52 }).share, 1, 'or of birch when nothing else is there and it suffices');
 });
 test('swaps stack', () => {
   assert.deepEqual(mergeSwap({ a: 'b' }, { b: 'c' }), { a: 'c', b: 'c' });

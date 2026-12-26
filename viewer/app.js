@@ -1,196 +1,85 @@
-import * as THREE from 'three';
-import { OrbitControls } from '/three/OrbitControls.js';
 import { initCatalog, block, isPlant } from '/src/blocks.js';
-import { materials, initItems } from '/src/items.js';
-import { mesh } from '/src/mesh.js';
-import { Atlas, tileFor, draw } from '/src/textures.js';
+import { initItems } from '/src/items.js';
+import { tileFor, draw as texture } from '/src/textures.js';
+import { stepsOf, kindOf, layerOf } from '/src/steps.js';
+import { simulate, CANNOT } from '/src/survival.js';
 import { ko } from '/src/names.js';
+import { $, el, icon, num, get, post, toast } from './ui.js';
+import { S, on, emit, survival, partOn, layerName } from './state.js';
+import { createScene } from './scene.js';
 
-const $ = id => document.getElementById(id);
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-initCatalog(await (await fetch('/blocks.json')).json());
+const [blocks, items] = await Promise.all([get('/blocks.json'), get('/items.json')]);
+initCatalog(blocks); initItems(items);
+await Promise.all([import('./items-page.js'), import('./make.js')]);
+const scene = createScene($('view'), $('stage'));
 
-// Scene -------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, alpha: true });
-renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // colours are already in display space
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 0.5, 4000), controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = !still;
-controls.maxPolarAngle = Math.PI * 0.95;
-scene.add(new THREE.AmbientLight(0xffffff, 0.76 * Math.PI));
-const sun = new THREE.DirectionalLight(0xfff4e0, 0.5 * Math.PI);
-sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.bias = -0.0006;
-sun.shadow.normalBias = 0.04;
-scene.add(sun, sun.target);
-
-const shared = { tiles: { value: null }, gap: { value: 0 }, cur: { value: -1 }, time: { value: 0 } };
-function material(opts, cut) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, ...opts });
-  m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, shared);
-    s.vertexShader = `attribute vec4 tuv; uniform float gap; varying vec4 vT;\n${s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvT = tuv; transformed.y += tuv.w * gap;')}`;
-    s.fragmentShader = `precision highp sampler2DArray; uniform sampler2DArray tiles; uniform float cur; uniform float time; varying vec4 vT;\n${s.fragmentShader
-      .replace('#include <map_fragment>', `vec4 tx = texture(tiles, vec3(vT.xy, floor(vT.z + 0.5))); ${cut ? 'if (tx.a < 0.5) discard; tx.a = 1.0;' : ''} diffuseColor *= tx;`)
-      // Layer view: everything under the chosen layer fades back.
-      .replace('#include <opaque_fragment>', `if (cur >= 0.0 && vT.w < cur - 0.5) { float g = dot(outgoingLight, vec3(0.3, 0.59, 0.11)); outgoingLight = mix(outgoingLight, vec3(g), 0.45) * 0.74; }\n#include <opaque_fragment>`)}`;
-  };
-  return m;
+// Counting -------------------------------------------------------------------
+/** Steps depend on the build and the chosen parts; the simulation also on what the player owns. */
+function recount() {
+  const { B } = S;
+  S.steps = stepsOf(B, partOn);
+  S.placedAt = new Int32Array(B.blocks.length).fill(1e9);
+  S.steps.forEach((s, n) => s.cells.forEach(i => { S.placedAt[i] = n; }));
+  for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i] && kindOf(B, i) === 'terrain') S.placedAt[i] = -1;
+  S.step = Math.min(S.step, Math.max(0, S.steps.length - 1));
+  S.sim = survival() ? simulate(B, S.player.items, S.steps) : null;
 }
-const MAT = { solid: material({}, true), clear: material({ transparent: true, depthWrite: false }, false) };
-const group = new THREE.Group(), marks = new THREE.Group();
-scene.add(group, marks);
-const markMat = new THREE.MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.45, depthWrite: false });
-const markLine = new THREE.LineBasicMaterial({ color: 0xffb400 });
+const visible = i => partOn(i) && (S.view === 'layer' ? layerOf(S.B, i) <= S.level : S.view === 'steps' ? S.placedAt[i] <= S.step : S.view === 'explode' ? kindOf(S.B, i) === 'build' : true);
+const lacking = () => (S.sim && S.ghost && Object.keys(S.player.items).length ? i => S.sim.state[i] === CANNOT : null);
 
-function geometry(s, pick) {
-  const q = [];
-  for (let i = 0; i < s.tile.length; i++) if (!pick || pick(s.tile[i])) q.push(i);
-  const pos = new Float32Array(q.length * 12), col = new Float32Array(q.length * 12), t = new Float32Array(q.length * 16), index = new Uint32Array(q.length * 6), nor = new Float32Array(q.length * 12);
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  q.forEach((i, n) => {
-    for (let k = 0; k < 12; k++) pos[n * 12 + k] = s.pos[i * 12 + k];
-    a.fromArray(pos, n * 12); b.fromArray(pos, n * 12 + 3).sub(a); c.fromArray(pos, n * 12 + 9).sub(a); b.cross(c).normalize();
-    for (let k = 0; k < 4; k++) {
-      b.toArray(nor, (n * 4 + k) * 3);
-      col.fill(s.light[i * 4 + k], (n * 4 + k) * 3, (n * 4 + k) * 3 + 3);
-      t.set([s.uv[(i * 4 + k) * 2], s.uv[(i * 4 + k) * 2 + 1], s.tile[i], s.layer[i]], (n * 4 + k) * 4);
-    }
-    // Split along the brighter diagonal so corner shading stays even.
-    const l = s.light, f = l[i * 4] + l[i * 4 + 2] >= l[i * 4 + 1] + l[i * 4 + 3] ? [0, 1, 2, 0, 2, 3] : [1, 2, 3, 1, 3, 0];
-    f.forEach((v, k) => { index[n * 6 + k] = n * 4 + v; });
+// Drawing --------------------------------------------------------------------
+let queued = false;
+function refresh() {
+  if (queued || !S.B) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    scene.draw({ show: visible, missing: lacking(), explode: S.view === 'explode', cur: S.view === 'layer' ? S.level : -1, marked: S.view === 'steps' ? S.steps[S.step]?.cells || [] : [] });
+    panels();
+    emit('draw');
   });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('tuv', new THREE.BufferAttribute(t, 4));
-  g.setIndex(new THREE.BufferAttribute(index, 1));
-  return g;
 }
-
-// State -------------------------------------------------------------------
-let B = null, atlas = null, steps = [], placed = null;
-const S = { mode: 'all', level: 0, step: 0, off: new Set() };
-const layerOf = i => Math.floor(i / (B.size[0] * B.size[2]));
-const xyz = i => [i % B.size[0], layerOf(i), Math.floor(i / B.size[0]) % B.size[2]];
-const partOn = i => !S.off.has(B.parts[i]);
-
-const kindOf = i => B.kinds[B.parts[i]];
-/** Layer names count from the ground: the first layer above it is 1. */
-const layerName = y => { if (!B.kinds.includes('terrain')) return `${y + 1}층`; const n = y + B.origin[1]; return n > 0 ? `${n}층` : n === 0 ? '지면' : `지하 ${-n}층`; };
-
-/** One step is one part in one layer, bottom to top. Landscaping comes after the building is done. */
-function makeSteps() {
-  const map = new Map();
-  for (let i = 0; i < B.blocks.length; i++) {
-    if (!B.blocks[i] || !partOn(i) || kindOf(i) === 'terrain') continue;
-    const y = layerOf(i), p = B.parts[i], k = `${y}|${p}`;
-    if (!map.has(k)) map.set(k, { y, part: p, late: kindOf(i) === 'landscape' ? 1 : 0, cells: [] });
-    map.get(k).cells.push(i);
-  }
-  steps = [...map.values()].sort((a, b) => a.late - b.late || a.y - b.y || a.part - b.part);
-  for (const s of steps) { const set = new Set(s.cells); s.items = materials(B, i => set.has(i)); }
-  steps = steps.filter(s => s.items.length || s.cells.length);
-  placed = new Int32Array(B.blocks.length).fill(1e9);
-  steps.forEach((s, n) => s.cells.forEach(i => { placed[i] = n; }));
-  for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i] && kindOf(i) === 'terrain') placed[i] = -1;
-  S.step = Math.min(S.step, Math.max(0, steps.length - 1));
-}
-
-const visible = i => partOn(i) && (S.mode === 'layer' ? layerOf(i) <= S.level : S.mode === 'steps' ? placed[i] <= S.step : S.mode === 'explode' ? kindOf(i) === 'build' : true);
-
-function rebuild() {
-  if (!B) return;
-  const before = atlas.tiles.length, m = mesh(B, atlas, { show: visible, gapY: S.mode === 'explode' });
-  if (!shared.tiles.value || atlas.tiles.length !== before) {
-    shared.tiles.value?.dispose();
-    const data = new Uint8Array(atlas.tiles.length * 1024);
-    atlas.tiles.forEach((t, i) => data.set(t.px, i * 1024));
-    const tex = new THREE.DataArrayTexture(data, 16, 16, atlas.tiles.length);
-    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
-    shared.tiles.value = tex;
-  }
-  for (const c of [...group.children]) { c.geometry.dispose(); group.remove(c); }
-  const thin = t => atlas.tiles[t].cutout && atlas.tiles[t].spec[0] !== 'leaves';
-  for (const [g, mat, cast] of [[geometry(m.solid, t => !thin(t)), MAT.solid, true], [geometry(m.solid, thin), MAT.solid, false], [geometry(m.clear), MAT.clear, false]]) {
-    const o = new THREE.Mesh(g, mat);
-    o.castShadow = cast && S.mode !== 'explode'; o.receiveShadow = S.mode !== 'explode'; o.frustumCulled = false;
-    group.add(o);
-  }
-  shared.cur.value = S.mode === 'layer' ? S.level : -1;
-  mark();
-}
-
-function mark() {
-  for (const c of [...marks.children]) { c.geometry.dispose(); marks.remove(c); }
-  if (S.mode !== 'steps' || !steps[S.step]) return;
-  const cells = steps[S.step].cells, box = new THREE.BoxGeometry(1.04, 1.04, 1.04), inst = new THREE.InstancedMesh(box, markMat, cells.length), mat = new THREE.Matrix4();
-  const edge = new THREE.EdgesGeometry(box).attributes.position.array, lines = new Float32Array(cells.length * edge.length);
-  cells.forEach((i, n) => {
-    const [x, y, z] = xyz(i);
-    inst.setMatrixAt(n, mat.makeTranslation(x + 0.5, y + 0.5, z + 0.5));
-    for (let k = 0; k < edge.length; k += 3) { lines[n * edge.length + k] = edge[k] + x + 0.5; lines[n * edge.length + k + 1] = edge[k + 1] + y + 0.5; lines[n * edge.length + k + 2] = edge[k + 2] + z + 0.5; }
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(lines, 3));
-  marks.add(inst, new THREE.LineSegments(g, markLine));
-}
-
-// Panels ------------------------------------------------------------------
-function icon(canvas, name) {
-  const px = draw(tileFor(block(name), /_log$|_stem$|_door$|bed$/.test(name) ? 'side' : /grass_block|dirt_path/.test(name) ? 'side' : 'front'));
-  canvas.width = canvas.height = 16;
-  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px), 16, 16), 0, 0);
-}
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const stacks = n => { const s = Math.floor(n / 64), r = n % 64; return s ? `64개 × ${s}${r ? ` + ${r}` : ''}` : ''; };
-const itemBlock = n => (n === 'water_bucket' ? 'water' : n);
+const aim = jump => scene.aim(i => partOn(i) && (S.view !== 'explode' || kindOf(S.B, i) === 'build'), { gap: S.view === 'explode' ? +$('gap').value : 0, jump });
 
 function panels() {
-  const [W, , L] = B.size, layerMode = S.mode === 'layer', stepMode = S.mode === 'steps';
-  const row = m => {
-    const c = el('canvas'); icon(c, itemBlock(m.name));
-    return el('li', {}, c, el('span', { textContent: ko(m.name), title: m.name }), el('span', { className: 'n', textContent: m.count.toLocaleString() }, el('small', { textContent: stacks(m.count) })));
-  };
-  const pick = kind => materials(B, i => partOn(i) && (!layerMode || layerOf(i) === S.level) && kindOf(i) === kind).map(row);
-  const main = pick('build'), green = pick('landscape');
-  $('matTitle').textContent = layerMode ? `${layerName(S.level)} 재료` : '건물 재료';
-  $('mats').replaceChildren(...main, ...(green.length ? [el('li', { className: 'sub', textContent: '조경 재료' }), ...green] : []));
-  $('planBox').hidden = !(layerMode || stepMode);
-  if (layerMode || stepMode) plan(layerMode ? S.level : steps[S.step]?.y ?? 0, W, L);
-  $('scrub').hidden = !layerMode;
-  $('gapBox').hidden = S.mode !== 'explode';
-  $('step').hidden = !stepMode;
+  const { B, sim } = S, layer = S.view === 'layer', steps = S.view === 'steps';
+  $('planBox').hidden = !(layer || steps);
+  if (layer || steps) plan(layer ? S.level : S.steps[S.step]?.y ?? 0);
+  $('scrub').hidden = !layer;
+  $('gapBox').hidden = S.view !== 'explode';
+  $('ghostBox').hidden = !sim || sim.placed === sim.total || !Object.keys(S.player.items).length;
+  $('step').hidden = !steps || !S.steps.length;
   $('level').max = B.size[1] - 1; $('level').value = S.level;
   $('levelText').textContent = layerName(S.level);
-  if (stepMode && steps.length) {
-    const s = steps[S.step];
+  if (steps && S.steps.length) {
+    const s = S.steps[S.step], r = sim?.steps[S.step], short = new Map(r?.lacking.map(l => [l.name, l.count]));
     $('stepTitle').textContent = `${B.partNames[s.part]}, ${layerName(s.y)}`;
-    $('stepInfo').textContent = `${S.step + 1} / ${steps.length}단계`;
-    $('stepItems').replaceChildren(...s.items.map(m => { const c = el('canvas'); icon(c, itemBlock(m.name)); return el('li', { title: ko(m.name) }, c, el('span', { textContent: `${ko(m.name)} ${m.count}` })); }));
-    $('prev').disabled = S.step === 0; $('next').disabled = S.step === steps.length - 1;
-    $('stepBar').max = steps.length; $('stepBar').value = S.step + 1;
+    $('stepInfo').textContent = `${S.step + 1} / ${S.steps.length}단계`;
+    $('stepItems').replaceChildren(...s.items.map(m => el('li', { title: ko(m.name), className: short.has(m.name) ? 'short' : '' }, icon(m.name), `${ko(m.name)} ${m.count}${short.has(m.name) ? ` (${short.get(m.name)}개 모자람)` : ''}`)));
+    $('stepState').hidden = !(r && r.done < r.count && Object.keys(S.player.items).length);
+    $('stepState').textContent = r ? `가진 재료로는 이 단계의 ${r.count}개 중 ${r.done}개까지 놓을 수 있습니다.` : '';
+    $('prev').disabled = S.step === 0; $('next').disabled = S.step === S.steps.length - 1;
+    $('stepBar').max = S.steps.length; $('stepBar').value = S.step + 1;
+    $('play').textContent = playing ? '멈추기' : '짓는 과정 재생';
   }
-  for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-selected', b.dataset.mode === S.mode);
+  for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-selected', b.dataset.mode === S.view);
+  for (const b of document.querySelectorAll('#game button')) b.setAttribute('aria-checked', b.dataset.game === S.player.mode);
 }
 
 let planState = null;
-function plan(y, W, L) {
+function plan(y) {
+  const { B } = S, [W, , L] = B.size, cur = S.view === 'steps' ? S.steps[S.step] : null, kind = cur?.late ? 'landscape' : 'build', miss = lacking();
   let x0 = W, x1 = -1, z0 = L, z1 = -1;
-  for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i] && partOn(i) && kindOf(i) === (S.mode === 'steps' && steps[S.step]?.late ? 'landscape' : 'build')) { const [x, , z] = xyz(i); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i] && partOn(i) && kindOf(B, i) === kind) { const [x, , z] = scene.xyz(i); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
   if (x1 < 0) [x0, x1, z0, z1] = [0, W - 1, 0, L - 1];
   x0 = Math.max(0, x0 - 1); z0 = Math.max(0, z0 - 1); x1 = Math.min(W - 1, x1 + 1); z1 = Math.min(L - 1, z1 + 1);
-  const w = x1 - x0 + 1, l = z1 - z0 + 1;
-  const c = $('plan'), px = Math.max(8, Math.min(40, Math.floor(640 / Math.max(w, l)))), g = c.getContext('2d'), cur = S.mode === 'steps' ? steps[S.step] : null;
+  const w = x1 - x0 + 1, l = z1 - z0 + 1, c = $('plan'), px = Math.max(8, Math.min(40, Math.floor(680 / Math.max(w, l)))), g = c.getContext('2d');
   c.width = w * px; c.height = l * px;
   g.imageSmoothingEnabled = false;
+  g.fillStyle = '#e7e9e2'; g.fillRect(0, 0, c.width, c.height);
   const tiles = new Map(), at = (x, yy, z) => (yy < 0 ? 0 : B.blocks[(yy * L + z) * W + x]);
   const img = id => {
-    if (!tiles.has(id)) { const o = el('canvas', { width: 16, height: 16 }); o.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(draw(tileFor(block(B.palette[id]), isPlant(block(B.palette[id])) ? 'side' : 'top'))), 16, 16), 0, 0); tiles.set(id, o); }
+    if (!tiles.has(id)) { const o = el('canvas', { width: 16, height: 16 }), r = block(B.palette[id]); o.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(texture(tileFor(r, isPlant(r) ? 'side' : 'top'))), 16, 16), 0, 0); tiles.set(id, o); }
     return tiles.get(id);
   };
   const now = new Set(cur?.cells);
@@ -203,11 +92,12 @@ function plan(y, W, L) {
     g.drawImage(img(id), x * px, z * px, px, px);
     g.globalAlpha = 1;
     const r = block(B.palette[id]);
-    if (r.props.facing && r.name.endsWith('_stairs')) { // arrow points up the stair
+    if (r.props.facing && r.name.endsWith('_stairs')) { // the arrow points up the stair
       const [dx, dz] = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] }[r.props.facing], cx = (x + 0.5) * px, cz = (z + 0.5) * px, h = px * 0.3;
       g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, px / 9); g.beginPath();
       g.moveTo(cx + dx * -h * 0.5 - dz * h, cz + dz * -h * 0.5 - dx * h); g.lineTo(cx + dx * h * 0.6, cz + dz * h * 0.6); g.lineTo(cx + dx * -h * 0.5 + dz * h, cz + dz * -h * 0.5 + dx * h); g.stroke();
     }
+    if (miss?.(i)) { g.fillStyle = 'rgba(214, 226, 240, .72)'; g.fillRect(x * px, z * px, px, px); g.strokeStyle = '#b4501f'; g.lineWidth = Math.max(1.5, px / 10); g.beginPath(); g.moveTo(x * px + px * 0.3, z * px + px * 0.3); g.lineTo(x * px + px * 0.7, z * px + px * 0.7); g.moveTo(x * px + px * 0.7, z * px + px * 0.3); g.lineTo(x * px + px * 0.3, z * px + px * 0.7); g.stroke(); }
     if (now.has(i)) { g.strokeStyle = '#ffb400'; g.lineWidth = 2; g.strokeRect(x * px + 1, z * px + 1, px - 2, px - 2); }
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -216,131 +106,119 @@ function plan(y, W, L) {
   for (let z = 0; z <= l; z++) { g.moveTo(0, z * px + 0.5); g.lineTo(c.width, z * px + 0.5); }
   g.stroke();
   $('planTitle').textContent = `${layerName(y)} 평면도 (위쪽이 북쪽)`;
+  if (!planState || planState.y !== y) $('planHover').textContent = '칸을 가리키면 블록 이름이 나옵니다';
   planState = { y, W, L, x0, z0, w, l };
 }
-$('plan').addEventListener('pointermove', e => {
+$('plan').onpointermove = e => {
   if (!planState) return;
-  const r = e.target.getBoundingClientRect(), { y, W, L, x0, z0, w, l } = planState, x = x0 + Math.floor(((e.clientX - r.left) / r.width) * w), z = z0 + Math.floor(((e.clientY - r.top) / r.height) * l), i = (y * L + z) * W + x;
-  const id = B.blocks[i];
-  $('planHover').textContent = id && visible(i) ? `${ko(block(B.palette[id]).name)} (왼쪽에서 ${x - x0 + 1}, 위에서 ${z - z0 + 1})` : '빈칸';
-});
+  const r = e.target.getBoundingClientRect(), { y, W, L, x0, z0, w, l } = planState, k = Math.min(r.width / w, r.height / l), x = Math.floor((e.clientX - r.left - (r.width - w * k) / 2) / k), z = Math.floor((e.clientY - r.top - (r.height - l * k) / 2) / k);
+  if (x < 0 || z < 0 || x >= w || z >= l) return;
+  const i = (y * L + z + z0) * W + x + x0, id = S.B.blocks[i];
+  $('planHover').textContent = id && visible(i) ? `${ko(block(S.B.palette[id]).name)} (왼쪽에서 ${x + 1}, 위에서 ${z + 1})${lacking()?.(i) ? ', 재료 모자람' : ''}` : '빈칸';
+};
 
-// Actions -----------------------------------------------------------------
-let queued = false;
-function refresh() {
-  if (queued) return;
-  queued = true;
-  requestAnimationFrame(() => { queued = false; rebuild(); panels(); });
+// Parts tab --------------------------------------------------------------------
+const KIND = { lantern: '랜턴이 매달리거나 놓일 곳이 없습니다', 'door-floor': '문 아래에 바닥이 없습니다', 'door-blocked': '문 앞이 블록으로 막혀 있습니다', plant: '식물이 흙 위에 있지 않습니다', 'wall-mounted': '벽에 붙일 블록이 뒤에 없습니다', falling: '모래나 자갈이 떨어집니다', floating: '공중에 떠 있는 부분이 있습니다' };
+let ground = false;
+function drawParts() {
+  const { B } = S, id = encodeURIComponent(B.id), counts = B.partNames.map(() => 0), out = [], sec = (t, ...kids) => out.push(el('section', {}, el('div', { className: 'head' }, el('h2', { textContent: t })), ...kids)), newest = B.versions.at(-1);
+  for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i]) counts[B.parts[i]]++;
+  if (B.warnings.length) sec('확인할 점', ...B.warnings.map(w => el('p', { className: 'warn', textContent: `${KIND[w.kind] || w.text}${w.count > 1 ? ` (${w.count}곳)` : ''}` })));
+  sec('보일 부분', el('ul', { className: 'rows' }, ...B.partNames.map((n, i) => { const c = el('input', { type: 'checkbox', checked: !S.off.has(i), id: `part${i}`, onchange: () => { c.checked ? S.off.delete(i) : S.off.add(i); recount(); refresh(); } }); return el('li', {}, c, el('label', { htmlFor: `part${i}`, textContent: n }), el('span', { className: 'n soft', textContent: num(counts[i]) })); })));
+  if (B.versions.length > 1) sec('버전', el('div', { className: 'actions', style: 'margin:0' }, el('select', { className: 'plain', ariaLabel: '버전 고르기', onchange: e => open(B.id, true, +e.target.value) }, ...[...B.versions].reverse().map(v => el('option', { value: v, selected: v === B.version, textContent: v === newest ? `버전 ${v} (최신)` : `버전 ${v}` }))),
+    B.version !== newest ? el('button', { type: 'button', className: 'main', textContent: '이 버전으로 되돌리기', onclick: async () => { await post(`/api/builds/${id}/restore`, { version: B.version }); toast(`버전 ${B.version}의 모습으로 되돌렸습니다`); } }) : null));
+  const file = { litematic: ['Litematica', survival() ? '게임 안에서 홀로그램을 보며 직접 짓습니다. 서바이벌에 가장 알맞습니다.' : '게임 안에서 홀로그램을 보며 짓습니다.'], datapack: ['데이터팩', '모드 없이 명령어 한 줄로 지어줍니다. 치트가 켜져 있어야 합니다.'], schem: ['WorldEdit', '붙여넣기 한 번으로 짓습니다. WorldEdit이 필요합니다.'] };
+  const world = S.player.source?.type === 'world' ? S.player.source : null, how = el('div');
+  sec('게임으로 가져가기', el('div', { className: 'choices' }, ...(survival() ? ['litematic', 'datapack', 'schem'] : ['datapack', 'schem', 'litematic']).map(f => el('a', { className: 'choice', style: 'display:block;padding:10px 14px;color:inherit;text-decoration:none;font-weight:600', href: `/api/builds/${id}/export?format=${f}&v=${B.version}${ground ? '&ground=1' : ''}` }, file[f][0], el('small', { style: 'display:block;font-weight:400', textContent: file[f][1] })))),
+    el('label', { style: 'display:flex;gap:8px;align-items:center;margin-top:10px' }, el('input', { type: 'checkbox', checked: ground, onchange: e => { ground = e.target.checked; drawParts(); } }), '땅까지 함께 넣기'),
+    world ? el('div', { className: 'actions' }, el('button', { type: 'button', className: 'plain', textContent: `“${world.name}” 월드에 데이터팩 넣기`, onclick: async () => { try { const r = await post(`/api/builds/${id}/place`, { version: B.version }); how.replaceChildren(el('p', { style: 'margin-top:10px', textContent: '넣었습니다. 게임에서 지을 자리 앞에 북쪽을 보고 서서 차례로 입력하세요. 건물이 들어갈 자리에 있던 블록은 지워집니다.' }), ...r.commands.map(c => el('p', {}, el('code', { textContent: c })))); } catch (e) { toast(e.message); } } })) : null, how);
+  $('parts').replaceChildren(...out);
 }
-function setMode(mode) {
-  S.mode = mode;
-  if (mode === 'steps') makeSteps();
-  aim();
+
+// Actions ----------------------------------------------------------------------
+let playing = null;
+function halt() { clearInterval(playing); playing = null; }
+function setView(v) { halt(); S.view = v; aim(); refresh(); }
+const setLevel = v => { S.level = Math.max(0, Math.min(S.B.size[1] - 1, v)); refresh(); };
+const setStep = v => { S.step = Math.max(0, Math.min(S.steps.length - 1, v)); refresh(); };
+/** Watch the build go up. In survival it stops where the resources do. */
+function play() {
+  if (playing) { halt(); return refresh(); }
+  const rich = i => !S.sim || S.sim.steps[i].done >= S.sim.steps[i].count, owns = Object.keys(S.player.items).length;
+  if (S.step >= S.steps.length - 1 || (S.sim && owns && !rich(S.step))) S.step = 0;
+  playing = setInterval(() => {
+    if (S.sim && owns && !rich(S.step) && !S.steps[S.step].late) { halt(); toast('가진 재료로는 여기까지 지을 수 있습니다'); } else if (S.step >= S.steps.length - 1) halt(); else S.step++;
+    refresh();
+  }, Math.max(70, Math.min(420, 14000 / S.steps.length)));
   refresh();
 }
-const setLevel = v => { S.level = Math.max(0, Math.min(B.size[1] - 1, v)); refresh(); };
-const setStep = v => { S.step = Math.max(0, Math.min(steps.length - 1, v)); refresh(); };
-
-for (const b of document.querySelectorAll('#modes button')) b.onclick = () => B && setMode(b.dataset.mode);
+function tab(t) {
+  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-selected', b.dataset.tab === t);
+  for (const p of ['make', 'items', 'parts']) $(p).hidden = p !== t;
+  try { localStorage.setItem('tab', t); } catch { /* private window */ }
+}
+for (const b of document.querySelectorAll('#modes button')) b.onclick = () => S.B && setView(b.dataset.mode);
+for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => tab(b.dataset.tab);
+for (const b of document.querySelectorAll('#game button')) b.onclick = () => { if (b.dataset.game === S.player.mode) return; if (b.dataset.game === 'survival') tab('items'); post('/api/player', { mode: b.dataset.game }).then(gotPlayer); };
+$('ghost').onchange = e => { S.ghost = e.target.checked; refresh(); };
+$('gap').oninput = () => aim();
 $('level').oninput = e => setLevel(+e.target.value);
 $('up').onclick = () => setLevel(S.level + 1);
 $('down').onclick = () => setLevel(S.level - 1);
-$('prev').onclick = () => setStep(S.step - 1);
-$('next').onclick = () => setStep(S.step + 1);
+$('prev').onclick = () => { halt(); setStep(S.step - 1); };
+$('next').onclick = () => { halt(); setStep(S.step + 1); };
+$('play').onclick = play;
 $('builds').onchange = e => open(e.target.value);
 addEventListener('keydown', e => {
-  if (!B || /INPUT|SELECT/.test(e.target.tagName)) return;
+  if (!S.B || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
-  if ('1234'.includes(k)) setMode(['all', 'layer', 'explode', 'steps'][k - 1]);
-  else if (S.mode === 'layer' && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); setLevel(S.level + (k === 'ArrowUp' ? 1 : -1)); }
-  else if (S.mode === 'steps' && (k === 'ArrowRight' || k === 'ArrowLeft')) { e.preventDefault(); setStep(S.step + (k === 'ArrowRight' ? 1 : -1)); }
+  if (k.length === 1 && '1234'.includes(k)) setView(['all', 'layer', 'explode', 'steps'][k - 1]);
+  else if (S.view === 'layer' && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); setLevel(S.level + (k === 'ArrowUp' ? 1 : -1)); } else if (S.view === 'steps' && (k === 'ArrowRight' || k === 'ArrowLeft')) { e.preventDefault(); halt(); setStep(S.step + (k === 'ArrowRight' ? 1 : -1)); }
 });
 
-let goal = null; // where the camera is gliding to
-function aim(jump) {
-  const boom = S.mode === 'explode', lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-  for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i] && partOn(i) && (!boom || kindOf(i) === 'build')) xyz(i).forEach((v, a) => { lo[a] = Math.min(lo[a], v); hi[a] = Math.max(hi[a], v + 1); });
-  if (lo[0] > hi[0]) return;
-  if (boom) { const g = +$('gap').value; lo[1] += lo[1] * g; hi[1] += (hi[1] - 1) * g; }
-  const mid = new THREE.Vector3(...lo.map((v, a) => (v + hi[a]) / 2)), r = Math.hypot(...hi.map((v, a) => v - lo[a])) / 2;
-  const dist = (r / Math.sin((camera.fov * Math.PI) / 360) / Math.min(1, camera.aspect)) * (boom ? 1 : 0.86);
-  goal = { mid, dist };
-  if (jump || still) { const d = camera.position.clone().sub(controls.target).normalize(); controls.target.copy(mid); camera.position.copy(mid).addScaledVector(d, dist); goal = null; }
+// Data ---------------------------------------------------------------------------
+function gotPlayer(p) {
+  const other = p.mode !== S.player.mode;
+  S.player = p;
+  if (S.B) { recount(); drawParts(); refresh(); }
+  if (other) halt();
+  emit('player');
 }
-controls.addEventListener('start', () => { goal = null; });
-$('gap').oninput = () => aim();
-
-function frame() {
-  const [W, H, L] = B.size, r = Math.hypot(W, H, L) / 2, mid = new THREE.Vector3(W / 2, H * 0.45, L / 2);
-  controls.target.set(0, 0, 0); camera.position.set(0.62, 0.52, 0.8);
-  aim(true);
-  sun.target.position.copy(mid);
-  sun.position.copy(mid).add(new THREE.Vector3(-0.45, 0.8, 0.55).normalize().multiplyScalar(r * 2));
-  Object.assign(sun.shadow.camera, { left: -r * 1.1, right: r * 1.1, top: r * 1.1, bottom: -r * 1.1, near: 0.1, far: r * 4.2 });
-  sun.shadow.camera.updateProjectionMatrix();
-}
-
-const KIND_KO = { lantern: '랜턴이 매달리거나 놓일 곳이 없습니다', 'door-floor': '문 아래에 바닥이 없습니다', 'door-blocked': '문 앞이 블록으로 막혀 있습니다', plant: '식물이 흙 위에 있지 않습니다', 'wall-mounted': '벽에 붙일 블록이 뒤에 없습니다', falling: '모래나 자갈이 떨어집니다', floating: '공중에 떠 있는 부분이 있습니다' };
-const FORMATS = [['datapack', '데이터팩', '모드 없이 자바판 월드에 지어줍니다'], ['litematic', 'Litematica', '게임 안에서 홀로그램을 보며 짓습니다'], ['schem', 'WorldEdit', '붙여넣기 한 번으로 짓습니다']];
-
-async function open(id, keep) {
-  const res = await fetch(`/api/builds/${encodeURIComponent(id)}`), d = await res.json();
-  if (d.error) { $('facts').textContent = d.error; return; }
-  const raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), same = keep && B && B.id === d.id && B.size.join() === d.size.join();
-  B = { ...d, blocks: new Uint16Array(raw(d.blocks).buffer), parts: raw(d.parts) };
-  atlas = new Atlas();
-  shared.tiles.value?.dispose(); shared.tiles.value = null;
-  if (!same) { S.off.clear(); S.step = 0; S.level = Math.min(B.size[1] - 1, Math.max(0, -B.origin[1] + 3)); frame(); }
-  if (S.mode === 'steps') makeSteps();
+async function open(id, keep, version) {
+  let d;
+  try { d = await get(`/api/builds/${encodeURIComponent(id)}${version ? `?v=${version}` : ''}`); } catch (e) { return toast(e.message); }
+  const raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), old = S.B, same = keep && old?.id === d.id, sized = same && old.size.join() === d.size.join();
+  halt();
+  S.B = { ...d, blocks: new Uint16Array(raw(d.blocks).buffer), parts: raw(d.parts) };
+  if (!same) { S.off.clear(); S.step = 0; } else S.off = new Set([...S.off].filter(i => i < d.partNames.length));
+  if (!sized) S.level = Math.min(d.size[1] - 1, Math.max(0, -d.origin[1] + 3));
+  scene.setBuild(S.B, !same);
+  recount();
+  if (!sized) aim(!same);
   document.title = `${d.name} - OpenCraft`;
-  $('facts').textContent = `${d.size[0]} × ${d.size[2]}칸, 높이 ${d.size[1]}, 블록 ${d.count.toLocaleString()}개, 버전 ${d.version}`;
-  const counts = d.partNames.map(() => 0);
-  for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i]) counts[B.parts[i]]++;
-  $('parts').replaceChildren(...d.partNames.map((n, i) => {
-    const box = el('input', { type: 'checkbox', checked: !S.off.has(i) });
-    box.onchange = () => { box.checked ? S.off.delete(i) : S.off.add(i); if (S.mode === 'steps') makeSteps(); refresh(); };
-    return el('li', {}, el('label', {}, box, el('span', { textContent: n }), el('span', { className: 'n', textContent: counts[i].toLocaleString() })));
-  }));
-  $('warnBox').hidden = !d.warnings.length;
-  $('warns').replaceChildren(...d.warnings.map(w => el('li', { textContent: `${KIND_KO[w.kind] || w.text}${w.count > 1 ? ` (${w.count}곳)` : ''}` })));
-  $('exports').replaceChildren(...FORMATS.map(([f, n, t]) => el('a', { href: `/api/builds/${encodeURIComponent(d.id)}/export?format=${f}` }, n, el('small', { textContent: t }))));
+  $('facts').textContent = `${d.size[0]} × ${d.size[2]}칸, 높이 ${d.size[1]}, 블록 ${num(d.count)}개`;
   $('ref').hidden = !d.hasReference;
   if (d.hasReference) $('ref').src = `/api/builds/${encodeURIComponent(d.id)}/reference?t=${d.version}`;
   $('builds').value = d.id;
   history.replaceState(null, '', `#${encodeURIComponent(d.id)}`);
+  drawParts();
   refresh();
+  if (!same) emit('opened', S.B);
 }
-
 async function start(prefer) {
-  const all = await (await fetch('/api/builds')).json();
-  $('empty').hidden = all.length > 0;
-  $('bar').hidden = $('modes').hidden = $('panel').hidden = !all.length;
+  const all = await get('/api/builds');
+  $('builds').hidden = !all.length;
+  $('foot').hidden = !all.length;
   $('builds').replaceChildren(...all.map(b => el('option', { value: b.id, textContent: b.name })));
   const want = prefer || decodeURIComponent(location.hash.slice(1));
-  if (all.length) await open(all.some(b => b.id === want) ? want : all[0].id, !!prefer);
+  if (all.length) await open(all.some(b => b.id === want) ? want : all[0].id, !!prefer); else emit('opened', null);
 }
-new EventSource('/api/events').onmessage = e => start(JSON.parse(e.data).id);
+const heard = { build: e => start(e.id), player: () => get('/api/player').then(gotPlayer), settings: () => emit('settings'), job: e => emit('job', e.job) };
+new EventSource('/api/events').onmessage = m => { const e = JSON.parse(m.data); heard[e.type]?.(e); };
 
-function resize() {
-  const { clientWidth: w, clientHeight: h } = $('stage');
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
-}
-new ResizeObserver(resize).observe($('stage'));
-resize();
-let last = performance.now();
-renderer.setAnimationLoop(now => {
-  const dt = Math.min(0.1, (now - last) / 1000), want = S.mode === 'explode' ? +$('gap').value : 0;
-  last = now;
-  shared.gap.value = still ? want : shared.gap.value + (want - shared.gap.value) * Math.min(1, dt * 7);
-  if (!still) markMat.opacity = 0.38 + Math.sin(now / 260) * 0.16;
-  if (goal) {
-    const f = Math.min(1, dt * 6), d = camera.position.clone().sub(controls.target), len = d.length();
-    controls.target.lerp(goal.mid, f);
-    camera.position.copy(controls.target).addScaledVector(d.normalize(), len + (goal.dist - len) * f);
-    if (controls.target.distanceTo(goal.mid) < 0.02 && Math.abs(len - goal.dist) < 0.05) goal = null;
-  }
-  controls.update();
-  renderer.render(scene, camera);
-});
+let first = 'make';
+try { first = localStorage.getItem('tab') || first; } catch { /* private window */ }
+tab(['make', 'items', 'parts'].includes(first) ? first : 'make');
+S.player = await get('/api/player');
 await start();
+emit('player');

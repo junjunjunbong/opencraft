@@ -48,6 +48,9 @@ async function work(p, { text, images, build, chat, mine }, abort) {
     else if (e.type === 'note') j.steps.push({ kind: 'note', code: e.code });
     tell();
   };
+  // The viewer follows a new build as soon as its first version is saved.
+  const follow = e => { if (e.type === 'build' && (e.id === build || !versions.has(e.id))) { j.saved = e.id; tell(true); } };
+  events.on('event', follow);
   try {
     await (p.kind === 'cli' ? CLI[p.id] : API[p.kind])({ p, system: SYSTEM, prompt: request(text, { build, chat, pictures: images.length }), images, on, signal: abort.signal });
     j.state = 'done';
@@ -56,11 +59,12 @@ async function work(p, { text, images, build, chat, mine }, abort) {
     if (j.state === 'failed') j.error = { code: e instanceof AgentError ? e.code : 'failed', detail: String(e.message || '').slice(0, 600) };
   }
   clearTimeout(limit);
+  events.off('event', follow);
   j.steps = j.steps.filter(s => s.kind !== 'say' || s.text.trim());
   j.doing = null;
   // Whatever was saved belongs to this request, also when it was stopped halfway.
   const touched = store.list().filter(b => b.version > (versions.get(b.id) || 0)).map(b => b.id);
-  j.saved = touched.includes(build) ? build : touched[0] || null;
+  j.saved = touched.includes(build) ? build : touched.find(id => !versions.has(id)) || touched[0] || null;
   const home = j.saved || build;
   if (home) {
     const fresh = home !== build, said = j.steps.filter(s => s.kind === 'say').at(-1)?.text.trim(), old = fresh ? [] : chat;

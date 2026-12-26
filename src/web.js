@@ -9,7 +9,7 @@ import { ROOT, events } from './home.js';
 import * as store from './store.js';
 import { getPlayer, setPlayer, strangers } from './player.js';
 import { listWorlds, readWorld } from './world.js';
-import { exportBuild } from './export.js';
+import { exportBuild, installToWorld } from './export.js';
 import { fitBuild, viewer } from './tools.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
@@ -74,7 +74,7 @@ export function handler() {
       if (req.method === 'GET' && FILES[p]) return send(200, fs.readFileSync(locate(FILES[p])), TYPES[path.extname(FILES[p])], p === '/' ? { 'Content-Security-Policy': POLICY } : {});
       if (!p.startsWith('/api/')) return json({ error: 'not found' }, 404);
       if (!fromHere(req)) return json({ error: 'local only' }, 403);
-      const m = /^\/api\/builds\/([^/]+)(?:\/(reference|export|chat|fit|restore))?$/.exec(p), v = q.get('v') ? +q.get('v') : undefined;
+      const m = /^\/api\/builds\/([^/]+)(?:\/(reference|export|chat|fit|restore|place))?$/.exec(p), v = q.get('v') ? +q.get('v') : undefined;
 
       if (req.method === 'POST') {
         // A custom header cannot be sent across sites without asking first, and this server never says yes.
@@ -82,6 +82,12 @@ export function handler() {
         const b = await body(req);
         if (POST[p]) return json(await POST[p](b));
         if (m?.[2] === 'fit') { const r = fitBuild(m[1]); return json({ version: r.b?.version ?? null, changes: r.changes, before: r.before, after: r.after }); }
+        if (m?.[2] === 'place') {
+          // Only the world the player chose to read from, never a path sent by the page.
+          const w = getPlayer().source;
+          if (w?.type !== 'world') return json({ error: 'Load your resources from a world first.' }, 400);
+          return json(installToWorld(store.load(m[1], b.version ? +b.version : undefined), w.path));
+        }
         if (m?.[2] === 'restore') return json({ version: store.save(store.load(m[1], +b.version).spec, m[1]).version });
         return json({ error: 'not found' }, 404);
       }
