@@ -45,10 +45,13 @@ function shell(m) {
 }
 const A = shell(cells(truth)), rgb = s => { const c = tileFor(block(s), 'side')[1]; return [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)); };
 const size = m => [0, 1, 2].map(a => { const v = [...m.keys()].map(k => +k.split(',')[a]); return Math.max(...v) - Math.min(...v) + 1; }), mid = m => [0, 1, 2].map(a => { const v = [...m.keys()].map(k => +k.split(',')[a]); return a === 1 ? Math.min(...v) : Math.round((Math.max(...v) + Math.min(...v)) / 2); });
+// The build knows from where it was seen, so it is judged as it stands. Without that, the best of four sides counts.
+const seenFrom = store.camera(id), quarter = seenFrom ? (((camera.yaw - seenFrom.yaw) % 360) + 360) % 360 / 90 : null, facing = quarter !== null && Math.abs(quarter - Math.round(quarter)) < 0.1 ? Math.round(quarter) % 4 : null;
 function score(b) {
   const B = shell(cells(b)), turn = t => ([x, y, z]) => { for (let i = 0; i < t; i++) [x, z] = [-z, x]; return [x, y, z]; };
   let best = { iou: -1 };
   for (let t = 0; t < 4; t++) {
+    if (facing !== null && t !== facing) continue;
     const pts = [...B].map(([k, s]) => [turn(t)(k.split(',').map(Number)), s]), m = new Map(pts.map(([p]) => [p.join(), 1])), a = mid(A), c = mid(m);
     for (let dx = -5; dx <= 5; dx++) for (let dz = -5; dz <= 5; dz++) for (let dy = -2; dy <= 2; dy++) {
       const d = [a[0] - c[0] + dx, a[1] - c[1] + dy, a[2] - c[2] + dz]; let hit = 0;

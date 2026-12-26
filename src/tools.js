@@ -199,7 +199,8 @@ export const TOOLS = [
           if (c && c.clear > 2) { cam = session.cameras[n] = c.cam; session.used = n; out.length = 0; out.push('Camera found from the front wall. Its lower left corner is x 0, y 1; the wall stands on z 0, with its blocks at z -1; y 0 is the ground. x grows to the right, z towards the viewer. Use these positions, not the ones you guessed.'); }
         }
         if (!cam) throw new Error('The camera is not known. Give points too, or a larger piece of a front wall.');
-        const { walls: found, missing } = surveyWalls(img, cam, pieces, session.found[n]);
+        const { walls: found, missing, cam: moved } = surveyWalls(img, cam, pieces, session.found[n]);
+        cam = session.cameras[n] = moved;
         for (const i of missing) out.push(`No wall fits the corners ${JSON.stringify(pieces[i].corners)}. Check them.`);
         session.found[n] = found; session.looks = 0;
         const t = found.length && readFrom(img, cam, found, n); if (t) out.push(t);

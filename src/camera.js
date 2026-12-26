@@ -294,8 +294,8 @@ function besides(L, p, q, reach) {
   return { d: best - reach + (bend < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / bend)) : 0), nx, ny, strong: Math.min(1, score[best] / 30) };
 }
 
-/** How much of an edge there is right where one is expected, 0 to 1. */
-function edgeAt(L, p, q) {
+/** How much of an edge there is right where one is expected, 0 to 1. full: the contrast that counts as a clear edge. */
+function edgeAt(L, p, q, full = 30) {
   const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
   if (len < 5) return 0;
   const nx = -dy / len, ny = dx / len, pieces = Math.max(1, Math.min(8, Math.round(len / 20))), per = Math.max(5, Math.min(16, Math.round(len / pieces / 1.5)));
@@ -305,7 +305,7 @@ function edgeAt(L, p, q) {
     for (let s = 0; s < pieces; s++) {
       let e = 0;
       for (let k = 0; k < 3; k++) { let g = 0, m = 0; for (let i = 0; i < per; i++) { const t = (s + (i + 0.5) / per) / pieces, x = p[0] + dx * t + nx * d, y = p[1] + dy * t + ny * d, v = sample(L, x + nx * 1.5, y + ny * 1.5, k) - sample(L, x - nx * 1.5, y - ny * 1.5, k); if (Number.isFinite(v)) { g += v; m++; } } if (m) e += (g / m) ** 2; }
-      sum += Math.min(1, Math.sqrt(e) / 30);
+      sum += Math.min(1, Math.sqrt(e) / full);
     }
     top = Math.max(top, (sum / pieces) * (d ? 0.85 : 1));
   }
@@ -501,7 +501,7 @@ function solve(points, aspect, { img, look, fov } = {}) {
  * the right plane the block borders fall on whole numbers and so do the corners. near: planes that are likely, from
  * walls already known. Returns { axis, value, across, up, clear } or null.
  */
-export function findWall(img, cam, axis, corners, { near = [], within } = {}) {
+export function findWall(img, cam, axis, corners, { near = [], within, home } = {}) {
   const aspect = img.w / img.h, a = 'xyz'.indexOf(axis), b = 2 - a, tries = [];
   for (let value = Math.round(cam.eye[a]) - 40; value <= Math.round(cam.eye[a]) + 40; value++) {
     if (Math.abs(value - cam.eye[a]) < 2 || (within && (value < within[a][0] || value > within[a][1]))) continue;
@@ -510,7 +510,7 @@ export function findWall(img, cam, axis, corners, { near = [], within } = {}) {
     if (r[1] - r[0] < 2 || r[3] - r[2] < 2 || r[1] - r[0] > 48 || r[3] - r[2] > 40 || r[2] < -3 || (within && (r[0] < within[b][0] || r[1] > within[b][1]))) continue;
     const g = grids(flatten(img, cam, axis, value, [r[0], r[1]], [r[2], r[3]], 18), [1, 0.83, 0.87, 0.91, 1.09, 1.13, 1.18]), on = d => (Math.min(d[0].at, 1 - d[0].at) < 0.12 ? d[0].clear : 0);
     const loose = raw.reduce((e, x, i) => e + (x - r[i]) ** 2, 0) / 4;
-    tries.push({ axis, value, across: [r[0], r[1]], up: [r[2], r[3]], clear: on(g[0]) + on(g[1]), score: on(g[0]) + on(g[1]) - loose * 8 + (near.includes(value) ? 4 : 0) });
+    tries.push({ axis, value, across: [r[0], r[1]], up: [r[2], r[3]], clear: on(g[0]) + on(g[1]), score: on(g[0]) + on(g[1]) - loose * 8 + (near.includes(value) ? 4 : 0) - Math.abs(value - (home ?? value)) * 0.12 });
   }
   return tries.sort((x, y) => y.score - x.score)[0] || null;
 }
@@ -555,6 +555,14 @@ export function trimWall(img, cam, wall) {
     const top = Math.max(...list.map(x => x.e)); if (!(top > 0.2)) continue;
     box[k % 2] = list.filter(x => x.e >= top * 0.85).sort((x, y) => (y.q - x.q) * out)[0].q;
   }
+  // A piece that was pointed at round a corner: beyond the corner the lower and upper edge leave the lines of this wall.
+  const rims = w.up.map(q => { const l = Array.from({ length: w.across[1] - w.across[0] }, (_, i) => { const [a, b] = [i + 0.05, i + 0.95].map(p => pixel(L, cam, onWall(w.axis, w.value, w.across[0] + p, q), aspect)); return a && b ? edgeAt(L, a, b, 400) : 0; }), usual = Math.max(0.05, [...l].sort((x, y) => x - y)[l.length >> 1]); return l.map(x => x / usual); });
+  const held = rims[0].map((x, i) => Math.max(x, rims[1][i])), good = held.filter(x => x > 0.6).length;
+  if (good >= held.length * 0.5) {
+    const past = l => { if (Math.min(...l.slice(0, 3)) > 0.35) return 0; let n = 0; l.slice(0, l.length >> 1).forEach((x, i) => { if (x < 0.42) n = i + 1; }); return n; };
+    const from = past(held), to = held.length - past([...held].reverse());
+    w.across = [w.across[0] + from, w.across[0] + to];
+  }
   return w;
 }
 
@@ -569,10 +577,10 @@ export function surveyWalls(img, cam, pieces, known = []) {
     const axis = w.faces === 'front' ? 'z' : 'x', fronts = out.filter(o => o.axis === 'z'), base = main || fronts[0];
     const within = base && base.axis === 'z' ? [[base.across[0] - 16, base.across[1] + 16], null, [base.value - 34, base.value + 12]] : undefined;
     const near = axis === 'x' ? fronts.flatMap(f => f.across) : out.filter(o => o.axis === 'x').flatMap(o => o.across);
-    const f = findWall(img, cam, axis, w.corners, { near, within });
+    const f = findWall(img, cam, axis, w.corners, { near, within, home: axis === 'z' ? base?.value : undefined });
     // A side wall stands at the end of a front wall. One that does not, without a clear grid of its own, was pointed at wrongly.
     if (!f || (out.length && f.clear < 1.2) || (axis === 'x' && fronts.length && f.clear < 5 && near.every(x => Math.abs(x - f.value) > 2))) { missing.push(w.i); continue; }
-    const t = trimWall(img, cam, f); t.up[0] = Math.max(0, t.up[0]);
+    const t = trimWall(img, cam, f);
     const twin = out.findIndex(o => o.axis === axis && o.value === t.value && o.across[0] < t.across[1] && t.across[0] < o.across[1] && o.up[0] < t.up[1] && t.up[0] < o.up[1]);
     if (twin < 0) out.push(t); else out[twin] = t;
   }
@@ -584,6 +592,11 @@ export function surveyWalls(img, cam, pieces, known = []) {
     if (Math.abs(s.up[1] - f.o.up[1]) === 1) s.up[1] = f.o.up[1];
     if (Math.abs(s.up[0] - f.o.up[0]) <= 1) s.up[0] = f.o.up[0];
   }
-  return { walls: out.filter(w => w.across[1] - w.across[0] >= 2 && w.up[1] - w.up[0] >= 1), missing };
+  const walls = out.filter(w => w.across[1] - w.across[0] >= 2 && w.up[1] - w.up[0] >= 1), first = !known.length && walls.find(w => w.axis === 'z');
+  if (!first) return { cam, walls, missing };
+  // Now that the ends of the first wall are known: its lower left corner becomes x 0, y 1, and it stands on z 0.
+  const move = [first.across[0], first.up[0] - 1, first.value], by = { x: move[0], y: move[1], z: move[2] };
+  for (const w of walls) { w.value -= by[w.axis]; const o = by[w.axis === 'z' ? 'x' : 'z']; w.across = w.across.map(v => v - o); w.up = w.up.map(v => v - by.y); }
+  return { cam: { ...cam, eye: cam.eye.map((v, i) => v - move[i]) }, walls, missing };
 }
 const kept = new WeakMap(), layersOf = img => { if (!kept.has(img)) kept.set(img, layers(img)); return kept.get(img); };
