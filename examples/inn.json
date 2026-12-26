@@ -1,0 +1,136 @@
+{
+ "name": "탑이 있는 여관", "seed": 11,
+ "palette": {
+  "stone": "50%stone_bricks,18%cobblestone,14%andesite,10%mossy_cobblestone,8%cracked_stone_bricks",
+  "plaster": "mushroom_stem", "frame": "stripped_dark_oak_log", "post": "dark_oak_log",
+  "roof": "mangrove", "trim": "dark_oak", "floor": "spruce_planks"
+ },
+ "components": {
+  "lamp": [
+   { "type": "set", "at": [0, 1, 0], "block": "cobblestone_wall" },
+   { "type": "line", "from": [0, 2, 0], "to": [0, 3, 0], "block": "dark_oak_fence" },
+   { "type": "set", "at": [0, 4, 0], "block": "lantern" }
+  ],
+  "table": [
+   { "type": "set", "at": [0, 1, 0], "block": "spruce_fence" },
+   { "type": "set", "at": [0, 2, 0], "block": "spruce_pressure_plate" },
+   { "type": "set", "at": [-1, 1, 0], "block": "spruce_stairs[facing=west]" },
+   { "type": "set", "at": [1, 1, 0], "block": "spruce_stairs[facing=east]" }
+  ]
+ },
+ "parts": [
+  { "name": "땅", "ops": [
+   { "type": "ground", "from": [-19, -14], "to": [19, 18], "y": 0, "depth": 5 },
+   { "type": "path", "points": [[-2, 5], [-2, 9], [1, 13], [1, 18]], "width": 3 },
+   { "type": "path", "points": [[-2, 8], [8, 5], [8, 1]], "width": 2 },
+   { "type": "cylinder", "center": [12, 10], "radius": 4, "y": [0, 0], "block": "60%sand,40%gravel", "only": "grass_block" },
+   { "type": "cylinder", "center": [12, 10], "radius": 3, "y": [0, 0], "block": "water" }
+  ]},
+  { "name": "기초", "ops": [
+   { "type": "box", "from": [-8, 0, -4], "to": [4, 0, 4], "block": "$floor" },
+   { "type": "box", "mode": "walls", "from": [-8, 0, -4], "to": [4, 0, 4], "block": "$stone" }
+  ]},
+  { "name": "1층 벽", "ops": [
+   { "type": "box", "mode": "walls", "from": [-8, 1, -4], "to": [4, 4, 4], "block": "$stone" },
+   { "type": "repeat", "count": 4, "step": [4, 0, 0], "ops": [ { "type": "line", "from": [-8, 1, 5], "to": [-8, 4, 5], "block": "$post" } ] }
+  ]},
+  { "name": "탑", "ops": [
+   { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [0, 12], "block": "$stone", "hollow": true },
+   { "type": "cylinder", "center": [8, -1], "radius": 2, "y": [0, 0], "block": "$floor" },
+   { "type": "cylinder", "center": [8, -1], "radius": 2, "y": [5, 5], "block": "$floor" },
+   { "type": "cylinder", "center": [8, -1], "radius": 2, "y": [9, 9], "block": "$floor" },
+   { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [9, 9], "block": "$frame", "hollow": true },
+   { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [10, 12], "block": "$plaster", "hollow": true }
+  ]},
+  { "name": "2층 바닥과 벽", "ops": [
+   { "type": "box", "from": [-8, 5, -4], "to": [4, 5, 5], "block": "$floor" },
+   { "type": "box", "mode": "walls", "from": [-8, 5, -4], "to": [4, 8, 5], "block": "$plaster" },
+   { "type": "line", "from": [-8, 5, 5], "to": [4, 5, 5], "block": "$frame" },
+   { "type": "line", "from": [-8, 5, -4], "to": [4, 5, -4], "block": "$frame" },
+   { "type": "line", "from": [-8, 5, -3], "to": [-8, 5, 4], "block": "$frame" },
+   { "type": "line", "from": [-8, 8, 5], "to": [4, 8, 5], "block": "$frame" },
+   { "type": "line", "from": [-8, 8, -4], "to": [4, 8, -4], "block": "$frame" },
+   { "type": "repeat", "count": 4, "step": [4, 0, 0], "ops": [
+    { "type": "line", "from": [-8, 6, 5], "to": [-8, 8, 5], "block": "$frame" },
+    { "type": "line", "from": [-8, 6, -4], "to": [-8, 8, -4], "block": "$frame" }
+   ]}
+  ]},
+  { "name": "지붕", "ops": [
+   { "type": "roof", "axis": "x", "from": [-8, -4], "to": [4, 5], "y": 9, "block": "$roof", "trim": "$trim", "gable": "$plaster" },
+   { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [8, 8], "block": "$stone", "hollow": true },
+   { "type": "cylinder", "center": [8, -1], "radius": 2, "y": [6, 8], "block": "air" },
+   { "type": "box", "mode": "walls", "from": [-6, 9, 3], "to": [-2, 10, 5], "block": "$plaster" },
+   { "type": "roof", "axis": "z", "from": [-6, 2], "to": [-2, 5], "y": 11, "block": "$roof", "trim": "$trim", "gable": "$plaster" },
+   { "type": "clear", "from": [-5, 9, 2], "to": [-3, 11, 4] },
+   { "type": "line", "from": [-6, 9, 5], "to": [-6, 10, 5], "block": "$frame" },
+   { "type": "line", "from": [-2, 9, 5], "to": [-2, 10, 5], "block": "$frame" }
+  ]},
+  { "name": "탑 지붕", "ops": [
+   { "type": "cone", "center": [8, -1], "radius": 4, "y": 13, "height": 9, "block": "$roof", "curve": 0.85, "tip": "lightning_rod" }
+  ]},
+  { "name": "굴뚝", "ops": [
+   { "type": "box", "from": [-9, 0, -1], "to": [-9, 6, 1], "block": "$stone" },
+   { "type": "set", "at": [-9, 7, -1], "block": "stone_brick_stairs[facing=south]" },
+   { "type": "set", "at": [-9, 7, 1], "block": "stone_brick_stairs[facing=north]" },
+   { "type": "box", "from": [-9, 7, 0], "to": [-9, 15, 0], "block": "$stone" },
+   { "type": "set", "at": [-9, 16, 0], "block": "campfire" }
+  ]},
+  { "name": "문과 창문", "ops": [
+   { "type": "door", "at": [-2, 1, 4], "facing": "south", "block": "dark_oak_door" },
+   { "type": "window", "at": [-7, 2, 4], "facing": "south", "width": 3, "height": 2 },
+   { "type": "window", "at": [1, 2, 4], "facing": "south", "width": 3, "height": 2 },
+   { "type": "repeat", "count": 3, "step": [4, 0, 0], "ops": [
+    { "type": "window", "at": [-6, 6, 5], "facing": "south", "width": 1, "height": 2, "sill": "spruce_trapdoor" },
+    { "type": "window", "at": [-6, 6, -4], "facing": "north", "width": 1, "height": 2, "shutters": "spruce_trapdoor" },
+    { "type": "window", "at": [-6, 2, -4], "facing": "north", "width": 1, "height": 2 }
+   ]},
+   { "type": "window", "at": [-4, 9, 5], "facing": "south", "width": 1, "height": 2, "shutters": "spruce_trapdoor" },
+   { "type": "window", "at": [-8, 2, 3], "facing": "west", "width": 1, "height": 2 },
+   { "type": "window", "at": [-8, 6, 3], "facing": "west", "width": 1, "height": 2, "shutters": "spruce_trapdoor" },
+   { "type": "clear", "from": [4, 1, -1], "to": [5, 2, -1] },
+   { "type": "clear", "from": [4, 6, -1], "to": [5, 7, -1] },
+   { "type": "door", "at": [8, 1, 2], "facing": "south", "block": "dark_oak_door" },
+   { "type": "window", "at": [8, 6, 2], "facing": "south", "width": 1, "height": 2 },
+   { "type": "window", "at": [11, 3, -1], "facing": "east", "width": 1, "height": 2 },
+   { "type": "window", "at": [7, 10, 2], "facing": "south", "width": 3, "height": 2 },
+   { "type": "window", "at": [11, 10, -2], "facing": "east", "width": 3, "height": 2 },
+   { "type": "window", "at": [7, 10, -4], "facing": "north", "width": 3, "height": 2 }
+  ]},
+  { "name": "실내", "ops": [
+   { "type": "set", "at": [[-6, 1, -3], [-5, 2, -3], [-4, 3, -3], [-3, 4, -3], [-2, 5, -3]], "block": "spruce_stairs[facing=east]" },
+   { "type": "clear", "from": [-6, 5, -3], "to": [-3, 5, -3] },
+   { "type": "line", "from": [-6, 6, -2], "to": [-3, 6, -2], "block": "spruce_fence" },
+   { "type": "use", "name": "table", "at": [-6, 0, 2] },
+   { "type": "use", "name": "table", "at": [1, 0, 2] },
+   { "type": "line", "from": [1, 1, -2], "to": [3, 1, -2], "block": "barrel[facing=up]" },
+   { "type": "set", "at": [[3, 1, -3], [2, 1, -3]], "block": "smoker[facing=south]" },
+   { "type": "set", "at": [[-4, 4, 1], [0, 4, 1]], "block": "lantern[hanging=true]" },
+   { "type": "set", "at": [[-3, 4, 5], [-1, 4, 5]], "block": "lantern[hanging=true]" },
+   { "type": "repeat", "count": 3, "step": [4, 0, 0], "ops": [
+    { "type": "set", "at": [-7, 6, 4], "block": "red_bed[facing=south,part=head]" },
+    { "type": "set", "at": [-7, 6, 3], "block": "red_bed[facing=south,part=foot]" },
+    { "type": "set", "at": [-5, 6, 4], "block": "chest[facing=north]" }
+   ]},
+   { "type": "set", "at": [[-4, 6, 0], [2, 6, 0]], "block": "lantern" },
+   { "type": "line", "from": [8, 1, -3], "to": [8, 9, -3], "block": "ladder[facing=south]" },
+   { "type": "set", "at": [[9, 10, -3], [10, 10, -2]], "block": "bookshelf" },
+   { "type": "set", "at": [6, 10, -1], "block": "cartography_table" },
+   { "type": "set", "at": [10, 10, 0], "block": "lantern" }
+  ]},
+  { "name": "마당", "kind": "landscape", "ops": [
+   { "type": "use", "name": "lamp", "at": [-5, 0, 9] },
+   { "type": "use", "name": "lamp", "at": [4, 0, 14] },
+   { "type": "set", "at": [[-12, 1, 1], [-12, 1, 2], [-13, 1, 1], [-12, 2, 1]], "block": "hay_block" },
+   { "type": "set", "at": [[6, 1, 4], [5, 1, 3]], "block": "barrel" },
+   { "type": "set", "at": [[-7, 1, 5], [-5, 1, 5], [2, 1, 5]], "block": "azalea" },
+   { "type": "set", "at": [[-6, 1, 5], [1, 1, 5], [3, 1, 5]], "block": "fern" },
+   { "type": "tree", "at": [-14, 1, 9], "kind": "oak", "height": 8 },
+   { "type": "tree", "at": [15, 1, 3], "kind": "cherry", "height": 7 },
+   { "type": "tree", "at": [-13, 1, -8], "kind": "spruce", "height": 13 },
+   { "type": "tree", "at": [-7, 1, -10], "kind": "spruce", "height": 10 },
+   { "type": "tree", "at": [14, 1, -9], "kind": "spruce", "height": 12 },
+   { "type": "set", "at": [[11, 1, 9], [13, 1, 11]], "block": "lily_pad" },
+   { "type": "scatter", "from": [-19, -14], "to": [19, 18], "block": "72%short_grass,8%fern,7%poppy,7%oxeye_daisy,6%cornflower", "density": 0.26 }
+  ]}
+ ]
+}

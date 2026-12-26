@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCraft</title>
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{ "imports": { "three": "/three/three.module.js" } }</script>
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" aria-label="건축물 3D 보기"></canvas>
+
+  <header id="bar">
+    <select id="builds" aria-label="건축물 고르기"></select>
+    <span id="facts"></span>
+  </header>
+
+  <nav id="modes" role="tablist" aria-label="보기 방식">
+    <button role="tab" data-mode="all">전체</button>
+    <button role="tab" data-mode="layer">층별</button>
+    <button role="tab" data-mode="explode">분해</button>
+    <button role="tab" data-mode="steps">따라 짓기</button>
+  </nav>
+
+  <div id="scrub" hidden>
+    <button id="up" aria-label="한 층 위로">+</button>
+    <input id="level" type="range" min="0" value="0" aria-label="층">
+    <button id="down" aria-label="한 층 아래로">−</button>
+    <output id="levelText"></output>
+  </div>
+
+  <div id="gapBox" hidden><label for="gap">층 간격</label><input id="gap" type="range" min="0" max="6" step="0.1" value="1"></div>
+
+  <section id="step" hidden aria-live="polite">
+    <button id="prev" aria-label="이전 단계">‹</button>
+    <div id="stepBody"><strong id="stepTitle"></strong><span id="stepInfo"></span><ul id="stepItems"></ul></div>
+    <button id="next" aria-label="다음 단계">›</button>
+    <progress id="stepBar" max="1" value="0"></progress>
+  </section>
+
+  <img id="ref" alt="참고한 원본 그림" hidden>
+  <div id="empty" hidden><strong>아직 건축물이 없습니다</strong><span>Claude에게 만들고 싶은 건물을 말하거나 캡처를 보여주세요.</span></div>
+</main>
+
+<aside id="panel">
+  <section id="planBox" hidden>
+    <h2 id="planTitle">평면도</h2>
+    <canvas id="plan"></canvas>
+    <p id="planHover">칸에 마우스를 올리면 블록 이름이 나옵니다</p>
+  </section>
+  <section><h2>구성</h2><ul id="parts"></ul></section>
+  <section><h2 id="matTitle">재료</h2><ul id="mats"></ul></section>
+  <section id="warnBox" hidden><h2>확인할 점</h2><ul id="warns"></ul></section>
+  <section id="exportBox"><h2>게임으로 가져가기</h2><div id="exports"></div></section>
+</aside>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
