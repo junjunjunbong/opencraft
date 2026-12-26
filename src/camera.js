@@ -371,7 +371,9 @@ function solve(points, aspect, { img, look, fov } = {}) {
     const yaw = look.yaw + turn, { back } = axes(rad(yaw), rad(look.pitch));
     let r = null;
     for (const far of [1.6, 4]) { const start = [...c0.map((v, i) => v + back[i] * wide * far), ...vals.flat()], q = descend(descend(start, v => off(v, yaw, 1), [0, 1, 2], 20).v, v => [...off(v, yaw, 1), ...hold(v), ...pin(v)], all, 50); if (!r || q.e < r.e) r = q; }
-    sides.push({ ...r, yaw });
+    // The south front is by definition the wall that faces the viewer most.
+    const aside = Math.abs(((yaw + 540) % 360) - 180);
+    sides.push({ v: r.v, e: r.e * (look.open || aside <= 46 ? 1 : aside <= 60 ? 3 : 9), yaw });
   }
   sides.sort((a, b) => a.e - b.e);
   let { v, yaw } = sides[0], edges = 0;
