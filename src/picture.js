@@ -37,7 +37,7 @@ export function crop(img, [l, t, r, b] = [0, 0, 1, 1], w = 1200, maxH = 1000) {
 const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001010010', '111101111101111', '111101111001111'];
 function dot(img, x, y, c, a = 1) { if (x < 0 || y < 0 || x >= img.w || y >= img.h) return; const o = (y * img.w + x) * 3; for (let k = 0; k < 3; k++) img.rgb[o + k] = img.rgb[o + k] * (1 - a) + c[k] * a; }
 /** Small numbers on a dark plate. */
-function label(img, x, y, text, s = 3) {
+export function label(img, x, y, text, s = 3) {
   const w = [...text].reduce((a, c) => a + (c === '.' ? 2 : 4), 1) * s, h = 7 * s;
   x = Math.max(0, Math.min(img.w - w, Math.round(x))); y = Math.max(0, Math.min(img.h - h, Math.round(y)));
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) dot(img, x + i, y + j, [20, 24, 20], 0.86);

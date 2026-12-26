@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { ROOT, events } from './home.js';
 import * as store from './store.js';
 import { getPlayer, setPlayer, strangers } from './player.js';
-import { listWorlds, readWorld } from './world.js';
+import { listWorlds } from './world.js';
+import { link, unlink, sync, relink } from './link.js';
 import { exportBuild, installToWorld } from './export.js';
 import { fitBuild, viewer } from './tools.js';
 
@@ -50,12 +51,10 @@ const GET = {
   '/api/connect': () => ({ node: process.execPath, server: path.join(ROOT, 'src/server.js') }),
 };
 const POST = {
-  '/api/player': b => shown(setPlayer({ mode: b.mode, items: b.items, add: !!b.add, source: b.items ? { type: 'manual' } : undefined })),
-  '/api/player/world': b => {
-    const w = readWorld(String(b.path || ''), { radius: b.near === false ? 0 : 6 });
-    const p = setPlayer({ mode: 'survival', items: w.items, source: { type: 'world', name: w.name, path: String(b.path) } });
-    return { player: shown(p), world: { ...w, items: undefined } };
-  },
+  '/api/player': b => { if (b.items) unlink(); return shown(setPlayer({ mode: b.mode, items: b.items, add: !!b.add, source: b.items ? { type: 'manual' } : undefined })); },
+  '/api/player/world': b => { const w = link(String(b.path || ''), { near: b.near !== false, live: b.live !== false }); return { player: shown(getPlayer()), world: { ...w, items: undefined, containers: undefined } }; },
+  '/api/player/sync': () => { sync(true); return shown(getPlayer()); },
+  '/api/player/unlink': () => { unlink(); const p = getPlayer(); return shown(setPlayer({ items: p.items, source: { ...p.source, live: false }, containers: p.containers })); },
   '/api/providers': async b => { const p = await providers(); p.configure(b); return p.overview(); },
   '/api/job': async b => (await agent()).start(b),
   '/api/job/stop': async () => { (await agent()).stop(); return {}; },
@@ -111,7 +110,7 @@ export function handler() {
         if (m[2] === 'export') { const out = exportBuild(b, q.get('format'), { ground: q.has('ground') }); return send(200, out.data, 'application/octet-stream', { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(out.name)}` }); }
         if (m[2]) return json({ error: 'not allowed' }, 405);
         const { blocks, parts, ...rest } = b.build;
-        return json({ id: b.id, version: b.version, versions: b.versions, swapped: Object.keys(b.spec.swap || {}).length > 0, hasReference: !!store.reference(b.id), ...rest, blocks: Buffer.from(blocks.buffer).toString('base64'), parts: Buffer.from(parts.buffer).toString('base64') });
+        return json({ id: b.id, version: b.version, versions: b.versions, swapped: Object.keys(b.spec.swap || {}).length > 0, hasReference: !!store.reference(b.id), camera: store.camera(b.id), ...rest, blocks: Buffer.from(blocks.buffer).toString('base64'), parts: Buffer.from(parts.buffer).toString('base64') });
       }
       json({ error: 'not found' }, 404);
     } catch (e) { if (!res.headersSent) json({ error: e.message, code: e.code }, 400); else res.end(); }
@@ -122,6 +121,7 @@ export function handler() {
 export function serve(port = +(process.env.PORT || 4180)) {
   store.seed();
   store.watch();
+  relink();
   return new Promise((ok, fail) => {
     const s = http.createServer(handler());
     let tries = 0;

@@ -152,6 +152,30 @@ function play() {
   }, Math.max(70, Math.min(420, 14000 / S.steps.length)));
   refresh();
 }
+// Over the picture -----------------------------------------------------------------
+let overlay = false;
+const mix = () => { $('over').style.opacity = $('mix').value / 100; };
+function fitPicture() { const p = $('refPic'); if (!overlay || !p.naturalWidth) return; Object.assign($('over').style, Object.fromEntries(Object.entries(scene.frame(p.naturalWidth / p.naturalHeight)).map(([k, v]) => [k, `${v}px`]))); }
+/** Look from where the picture was taken, with the picture on top. */
+async function lay() {
+  const p = $('refPic');
+  try { await p.decode(); } catch { return toast('사진을 열지 못했습니다'); }
+  halt(); S.view = 'all'; overlay = true;
+  scene.pose(S.B.camera, p.naturalWidth / p.naturalHeight);
+  $('over').src = p.src; $('over').hidden = $('blend').hidden = false; $('ref').hidden = $('foot').hidden = true;
+  fitPicture(); mix(); refresh();
+}
+function unlay(quiet) {
+  overlay = false;
+  scene.pose(null);
+  $('over').hidden = $('blend').hidden = true; $('ref').hidden = !S.B.hasReference; $('foot').hidden = false;
+  if (!quiet) { aim(true); refresh(); }
+}
+$('lay').onclick = lay;
+$('unlay').onclick = () => unlay();
+$('mix').oninput = mix;
+new ResizeObserver(fitPicture).observe($('stage'));
+
 function tab(t) {
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-selected', b.dataset.tab === t);
   for (const p of ['make', 'items', 'parts']) $(p).hidden = p !== t;
@@ -170,7 +194,8 @@ $('next').onclick = () => { halt(); setStep(S.step + 1); };
 $('play').onclick = play;
 $('builds').onchange = e => open(e.target.value);
 addEventListener('keydown', e => {
-  if (!S.B || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (overlay && e.key === 'Escape') return unlay();
+  if (!S.B || overlay || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
   if (k.length === 1 && '1234'.includes(k)) setView(['all', 'layer', 'explode', 'steps'][k - 1]);
   else if (S.view === 'layer' && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); setLevel(S.level + (k === 'ArrowUp' ? 1 : -1)); } else if (S.view === 'steps' && (k === 'ArrowRight' || k === 'ArrowLeft')) { e.preventDefault(); halt(); setStep(S.step + (k === 'ArrowRight' ? 1 : -1)); }
@@ -197,8 +222,12 @@ async function open(id, keep, version) {
   if (!sized) aim(!same);
   document.title = `${d.name} - OpenCraft`;
   $('facts').textContent = `${d.size[0]} × ${d.size[2]}칸, 높이 ${d.size[1]}, 블록 ${num(d.count)}개`;
+  const laid = overlay;
+  if (laid) unlay(true);
   $('ref').hidden = !d.hasReference;
-  if (d.hasReference) $('ref').src = `/api/builds/${encodeURIComponent(d.id)}/reference?t=${d.version}`;
+  if (d.hasReference) $('refPic').src = `/api/builds/${encodeURIComponent(d.id)}/reference?t=${d.version}`;
+  $('lay').hidden = !d.camera;
+  if (laid && same && d.camera) lay();
   $('builds').value = d.id;
   history.replaceState(null, '', `#${encodeURIComponent(d.id)}`);
   drawParts();

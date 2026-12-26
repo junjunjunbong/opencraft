@@ -69,7 +69,7 @@ export function createScene(canvas, stage) {
   }
   const empty = g => { for (const c of [...g.children]) { c.geometry.dispose(); g.remove(c); } };
 
-  let B = null, atlas = null, goal = null, wantGap = 0;
+  let B = null, atlas = null, goal = null, wantGap = 0, posed = null;
   const xyz = i => [i % B.size[0], Math.floor(i / (B.size[0] * B.size[2])), Math.floor(i / B.size[0]) % B.size[2]];
 
   /** show: cells to draw. missing: which of those the player cannot build yet. cur: highlighted layer. */
@@ -133,11 +133,29 @@ export function createScene(canvas, stage) {
     sun.shadow.camera.updateProjectionMatrix();
   }
 
+  /** Where a picture of this shape lies in the stage, as large as it fits. */
+  function frame(aspect) { const { clientWidth: w, clientHeight: h } = stage, k = Math.min(w / aspect, h); return { left: (w - k * aspect) / 2, top: (h - k) / 2, width: k * aspect, height: k }; }
+  /** Stand exactly where a picture was taken, so that it can be laid over the view. null goes back to looking around freely. */
+  function pose(cam, aspect) {
+    posed = cam && { cam, aspect };
+    controls.enabled = !cam;
+    goal = null;
+    if (!cam) { camera.fov = 32; camera.near = 0.5; const back = camera.position.clone().sub(controls.target); if (back.lengthSq() < 1) back.set(0.62, 0.52, 0.8); return resize(); }
+    const yaw = (cam.yaw * Math.PI) / 180, pitch = (cam.pitch * Math.PI) / 180, eye = new THREE.Vector3(...cam.eye.map((v, i) => v - B.origin[i]));
+    camera.position.copy(eye);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(eye.x - Math.sin(yaw) * Math.cos(pitch), eye.y - Math.sin(pitch), eye.z - Math.cos(yaw) * Math.cos(pitch));
+    camera.near = 0.1;
+    resize();
+  }
   function resize() {
     const { clientWidth: w, clientHeight: h } = stage;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+    camera.aspect = w / h;
+    // The picture may be shorter than the stage: widen the view so that both show the same thing at the same size.
+    if (posed) camera.fov = (Math.atan((Math.tan((posed.cam.fov * Math.PI) / 360) * h) / frame(posed.aspect).height) * 360) / Math.PI;
+    camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(stage);
   resize();
@@ -153,8 +171,8 @@ export function createScene(canvas, stage) {
       camera.position.copy(controls.target).addScaledVector(d.normalize(), len + (goal.dist - len) * f);
       if (controls.target.distanceTo(goal.mid) < 0.02 && Math.abs(len - goal.dist) < 0.05) goal = null;
     }
-    controls.update();
+    if (!posed) controls.update();
     if (B) renderer.render(scene, camera);
   });
-  return { setBuild, draw, aim, xyz };
+  return { setBuild, draw, aim, xyz, pose, frame };
 }

@@ -117,9 +117,9 @@ for (const n of [...keep].sort()) {
   for (const [, , need] of out[n]) for (const k of Object.keys(need)) for (const a of k.split('|')) if (a.startsWith('#')) tagsKept[a.slice(1)] = usedTags[a.slice(1)];
 }
 const stack = {};
-for (const [k, c] of Object.entries(comps)) { const s = c['minecraft:max_stack_size'] ?? 64; if (keep.has(k) && s !== 64) stack[k] = s; }
+for (const [k, c] of Object.entries(comps)) { const s = c['minecraft:max_stack_size'] ?? 64; if (s !== 64) stack[k] = s; }
 
-fs.writeFileSync(new URL('../data/items.json', import.meta.url), JSON.stringify({ version: cat.version, items: [...keep].sort(), stack, tags: tagsKept, get, recipes: recipesKept }));
+fs.writeFileSync(new URL('../data/items.json', import.meta.url), JSON.stringify({ version: cat.version, items: [...keep].sort(), others: [...items].filter(n => !keep.has(n) && n !== 'air').sort(), stack, tags: tagsKept, get, recipes: recipesKept }));
 const size = fs.statSync(new URL('../data/items.json', import.meta.url)).size;
 console.log(`${keep.size} items, ${Object.keys(recipesKept).length} with recipes, ${Object.keys(tagsKept).length} tags, ${size >> 10}KB`);
 console.log('not obtainable:', Object.keys(get).filter(k => get[k] === 'no').join(' '));

@@ -44,10 +44,30 @@ test('worlds from before and after 26.1 fill the resources', async () => {
     assert.deepEqual([i.cobblestone, i.spruce_log, i.oak_planks, i.sand, i.diamond, i.torch], [145, 96, 64, 40, 5, torches]);
     assert.ok(!i.dirt && !i.iron_ore && !i.bedrock, 'far chests, furnaces and other players stay out');
     assert.equal(body.world.stored.boxes, 3);
+    const c = body.player.containers;
+    assert.deepEqual(c.map(x => x.kind), ['inventory', 'ender_chest', 'chest', 'barrel', 'shulker_box']);
+    assert.deepEqual(c[0].slots.filter(s => s.slot < 2), [{ slot: 0, item: 'cobblestone', count: 64 }, { slot: 1, item: 'cobblestone', count: 17 }], 'slots stay where they are in the game');
+    assert.equal(c[0].slots.some(s => s.slot === 40 && s.item === 'torch'), w === 'new');
   }
   const near = await post('api/player/world', { path: path.join(worlds, 'new'), near: false });
   assert.equal(near.body.player.items.cobblestone, 81);
   assert.match((await post('api/player/world', { path: '/' })).body.error, /not a Minecraft Java world/);
+});
+test('a linked world is read again whenever the game saves', async () => {
+  const copy = path.join(home, 'linked'); fs.cpSync(path.join(worlds, 'old'), copy, { recursive: true });
+  await post('api/player/world', { path: copy, near: false });
+  assert.equal((await get('api/player')).source.live, true);
+  assert.equal((await get('api/player')).items.cobblestone, 81);
+  // The game saves: here the same player suddenly carries what the other fixture world's player has.
+  const { readNbt, writeNbt, tag } = await import('../src/nbt.js');
+  assert.ok(readNbt(fs.readFileSync(path.join(copy, 'level.dat'))).Data);
+  const item = (s, id, n) => tag.compound({ Slot: tag.byte(s), id: tag.string(`minecraft:${id}`), Count: tag.byte(n) });
+  fs.writeFileSync(path.join(copy, 'level.dat'), writeNbt('', { Data: tag.compound({ LevelName: tag.string('linked'), Player: tag.compound({ Inventory: tag.list('compound', [item(4, 'glass', 12)]) }) }) }));
+  let p; for (let i = 0; i < 60; i++) { p = await get('api/player'); if (p.items.glass) break; await new Promise(r => setTimeout(r, 100)); }
+  assert.deepEqual(p.items, { glass: 12 });
+  assert.equal((await post('api/player/unlink', {})).body.source.live, false);
+  await post('api/player', { items: { stone: 1 } });
+  assert.deepEqual([(await get('api/player')).source.type, (await get('api/player')).containers], ['manual', null]);
 });
 test('resources can be set, added to and cleared', async () => {
   assert.deepEqual((await post('api/player', { items: { oak_log: 5 } })).body.items, { oak_log: 5 });

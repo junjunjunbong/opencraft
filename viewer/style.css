@@ -6,7 +6,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; word-break: keep-all; overflow-wrap: anywhere; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) 360px; color: var(--ink); background: var(--panel); overflow: hidden; }
+body { margin: 0; word-break: keep-all; overflow-wrap: anywhere; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) 384px; color: var(--ink); background: var(--panel); overflow: hidden; }
 button, select, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
@@ -65,7 +65,13 @@ progress.good::-webkit-progress-value { background: var(--good); }
 progress.good::-moz-progress-bar { background: var(--good); }
 #stepBar { grid-column: 1 / -1; height: 4px; }
 
-#ref { position: absolute; left: 16px; top: 92px; width: 210px; max-height: 190px; object-fit: cover; border-radius: 6px; border: 3px solid var(--glass); }
+#ref { position: absolute; left: 16px; top: 92px; width: 210px; margin: 0; background: var(--glass); border-radius: 8px; padding: 4px; }
+#ref img { display: block; width: 100%; max-height: 170px; object-fit: cover; border-radius: 5px; }
+#lay { display: block; width: 100%; border: 0; background: none; padding: 7px 0 4px; font-weight: 600; border-radius: 5px; }
+#lay:hover { background: rgba(0, 0, 0, .07); }
+#over { position: absolute; pointer-events: none; }
+#blend { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: var(--glass); border-radius: 10px; padding: 10px 12px 10px 18px; font-weight: 600; white-space: nowrap; max-width: calc(100% - 32px); }
+#mix { width: min(320px, 34vw); }
 #toast { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 6px; max-width: calc(100% - 32px); width: max-content; z-index: 3; }
 
 /* Panel */
@@ -101,9 +107,24 @@ details[open] > summary { margin-bottom: 8px; }
 .field { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--raise); padding: 9px 11px; resize: vertical; }
 .field:focus { border-color: var(--ink); outline: none; }
 .stack > * + * { margin-top: 8px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; }
+.check input { margin-top: 3px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chips button { border: 0; background: var(--hover); border-radius: 4px; padding: 3px 9px; font-size: 13px; }
 .chips button:hover { background: #dfe2d6; }
+
+/* The inventory window, in the manner of the game */
+.gui { background: #c6c6c6; border: 2px solid; border-color: #fff #555 #555 #fff; outline: 2px solid #1b1b1b; border-radius: 3px; padding: 8px 8px 9px; width: max-content; max-width: 100%; margin: 2px; color: #3f3f3f; }
+.gui + .gui, .gui + details, details .gui { margin-top: 12px; }
+.gui p { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; margin: 0 1px 6px; font-size: 14px; }
+.gui p span { font-weight: 500; font-size: 12px; font-variant-numeric: tabular-nums; }
+.slots { display: block; image-rendering: pixelated; }
+.tip { position: fixed; z-index: 20; pointer-events: none; background: rgba(16, 0, 16, .95); border: 2px solid #2a0a66; box-shadow: 0 0 0 2px rgba(16, 0, 16, .95); border-radius: 3px; padding: 6px 9px; color: #fff; font-size: 13px; display: grid; max-width: 260px; }
+.tip b { font-weight: 600; } .tip span { color: #a8a8a8; } .tip i { font-style: normal; color: #6f6f6f; font-size: 12px; }
+.edit { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.edit input { width: 90px; }
+.live { display: inline-flex; align-items: center; gap: 6px; }
+.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
 
 /* Making */
 #make { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
@@ -165,7 +186,7 @@ code { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background
   #planBox { display: none; }
   #scrub { right: 10px; } #scrub input { height: 20vh; }
   #step { bottom: 62px; width: calc(100% - 20px); max-width: none; grid-template-columns: 40px minmax(0, 1fr) 40px; }
-  #ref { width: 104px; top: 58px; left: 10px; } #toast { top: 58px; }
+  #ref { width: 124px; top: 58px; left: 10px; } #lay { font-size: 13px; } #toast { top: 58px; }
   .page { padding: 14px; } #thread { padding: 14px; }
 }
 @media (prefers-reduced-motion: no-preference) {

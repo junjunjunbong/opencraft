@@ -53,7 +53,9 @@
     <progress id="stepBar" max="1" value="0"></progress>
   </section>
 
-  <img id="ref" alt="참고한 원본 그림" hidden>
+  <figure id="ref" hidden><img id="refPic" alt="참고한 사진"><button type="button" id="lay" hidden>사진과 겹쳐 보기</button></figure>
+  <img id="over" alt="" hidden>
+  <div id="blend" hidden><span>입체</span><input id="mix" type="range" min="0" max="100" value="50" aria-label="사진과 입체 섞기"><span>사진</span><button type="button" id="unlay" class="main">닫기</button></div>
   <p id="toast" role="status" hidden></p>
 </main>
 

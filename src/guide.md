@@ -30,7 +30,7 @@ Several pictures of one building: measure each with the same coordinates and its
 1. **Start from the resources.** Give the largest surfaces (roof, walls, floor) to the materials they own most of, and use scarce ones as accents. A 9x7 cottage takes about 150 wall blocks, 130 roof stairs and 60 floor blocks. A block of logs makes 4 planks, 6 planks make 4 stairs, and stone goes 1 to 1 through a stonecutter.
 2. **Use only what survival allows.** Bedrock, spawners, command blocks, infested blocks and the like cannot be had. Avoid blocks that need Silk Touch, such as mushroom_stem, grass_block in the build itself, ice or mushroom blocks, unless the player owns them.
 3. **Read the survival lines** in every result. Aim for 100 percent. If a few cheap things are missing, that is fine: name them. If a lot is missing, change the palette, make the build smaller, or call `fit_to_resources`, which swaps lacking materials for the closest-looking ones they can cover.
-4. If the player shows a picture of an inventory or a chest, record it with `set_player` first. Read every stack count.
+4. If the player shows a picture of an inventory or a chest, call `read_inventory_picture`, which enlarges every slot, and record the result with `set_player` before anything else.
 5. If no resources are recorded, design from common materials (logs, cobblestone, sand, wool) and tell the person that recording what they own gives an exact answer.
 
 ## What makes a build look good

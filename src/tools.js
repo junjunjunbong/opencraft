@@ -5,13 +5,14 @@ import { z } from 'zod';
 import * as store from './store.js';
 import { HOME } from './home.js';
 import { getPlayer, setPlayer, strangers } from './player.js';
-import { materials, collect, itemData } from './items.js';
+import { materials, collect, itemData, isOther } from './items.js';
 import { kindOf } from './steps.js';
 import { plan, simulate, fit, mergeSwap, impossible } from './survival.js';
 import { findItem } from './names.js';
 import { catalog, suggest } from './blocks.js';
 import { render, VIEWS } from './render.js';
 import { exportBuild, installToWorld, FORMATS } from './export.js';
+import { findSlots, slotSheets } from './slots.js';
 import { decode, ruled, solveCamera, betterProportions, project, locate, sideBySide, outlined } from './picture.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
@@ -96,7 +97,7 @@ export const TOOLS = [
   { name: 'get_player', annotations: READ, input: {},
     description: 'The player\'s mode (creative or survival) and, in survival, everything they own.',
     run: () => {
-      const p = getPlayer(), odd = new Set(strangers(p)), rows = Object.entries(p.items).filter(([n]) => !odd.has(n)).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+      const p = getPlayer(), odd = new Set(strangers(p)), rows = Object.entries(p.items).filter(([n]) => !odd.has(n) && !isOther(n)).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
       return [text([`Mode: ${p.mode}`, rows.length ? `Owns: ${list(rows, 200)}` : 'No resources recorded.', odd.size ? `Also owns items OpenCraft does not know: ${[...odd].join(', ')}` : ''].filter(Boolean).join('\n'))];
     } },
 
@@ -129,6 +130,15 @@ export const TOOLS = [
       const img = picture(n), box = crop ? [Math.max(0, Math.min(crop[0], crop[2])), Math.max(0, Math.min(crop[1], crop[3])), Math.min(1, Math.max(crop[0], crop[2])), Math.min(1, Math.max(crop[1], crop[3]))] : [0, 0, 1, 1];
       if (box[2] - box[0] < 0.01 || box[3] - box[1] < 0.01) throw new Error('That crop is too small.');
       return [text(`Picture ${n || 1}, ${img.w}x${img.h}. The ruler counts from 0 at the left and top to 1 at the right and bottom of the whole picture.`), image(ruled(img, box))];
+    } },
+
+  { name: 'read_inventory_picture', annotations: READ, description: 'For a screenshot of an inventory, chest or any other container: finds its slots and shows every occupied one enlarged and numbered. Use it before set_player, then record exactly what the slots show.',
+    input: { picture: z.number().int().min(1).optional() },
+    run: ({ picture: n }) => {
+      const img = picture(n), slots = findSlots(img);
+      if (!slots) return [text('No standard Minecraft slots were found, perhaps because of a resource pack, a photo of a screen, or another game version. Zoom in with look_at_picture and read the slots yourself.'), image(ruled(img))];
+      const full = slots.filter(s => s.full).length, lines = Math.max(...slots.map(s => s.row)) + 1;
+      return [text(`${slots.length} slots in ${lines} rows, ${full} of them occupied. Each occupied slot is shown enlarged under its number. The amount stands in its lower right corner; without one the slot holds 1. Identify every item, add up equal ones, and call set_player.`), ...slotSheets(img, slots).map(image)];
     } },
 
   { name: 'measure_picture', annotations: READ, description: 'Check sizes against a picture and read positions from it. Give points whose place in your plan and in the picture you know: it finds where the camera stood, says how well your sizes fit, and what would fit better. After that, "find" turns any spot in the picture into a block position on a wall or on the ground.',

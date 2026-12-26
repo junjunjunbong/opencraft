@@ -1,6 +1,6 @@
 // The making tab: a conversation with whichever AI the player connected, and the window to connect one.
 import { $, el, get, post, toast, num, openDialog } from './ui.js';
-import { S, on, survival } from './state.js';
+import { S, on, emit, survival } from './state.js';
 
 let job = null, chat = [], links = null, target = null, pics = [], tick = null, shown = null;
 const DONE = { create_build: n => `${n || '건축물'} 설계`, edit_build: n => (n ? `${n} 고침` : '설계 고침'), look: () => '여러 방향에서 살펴봄', read_layer: () => '층을 하나씩 확인', get_spec: () => '지금 설계를 읽음', find_blocks: () => '쓸 블록을 찾음', get_player: () => '내 재료 확인', set_player: () => '내 재료 기록', check_resources: () => '필요한 재료 계산', fit_to_resources: () => '가진 재료에 맞춤', export_build: () => '게임용 파일로 저장', place_in_world: () => '월드에 넣음', list_builds: () => '건축물 목록 확인' };
@@ -98,6 +98,7 @@ $('composer').onsubmit = async e => {
 on('job', async j => {
   const ended = job?.state === 'running' && j?.state !== 'running';
   job = j;
+  if (ended && S.reading) { S.reading = false; emit('draw'); if (j.state === 'failed') toast(why(j.error.code, j.provider)); else if (j.state === 'done') toast('사진에서 읽었습니다. 맞는지 한번 확인해주세요'); }
   if (ended && (j.saved || j.build)) await aimAt(j.saved || j.build); else drawThread();
 });
 on('opened', b => {
@@ -106,6 +107,17 @@ on('opened', b => {
   aimAt(b?.id || null);
 });
 on('player', drawThread);
+on('inventory-pictures', async ({ files, add }) => {
+  if (!current()) return connect();
+  const kept = pics; pics = [];
+  await addPictures(files);
+  const images = pics.map(({ type, data }) => ({ type, data })); pics = kept; drawPictures();
+  if (!images.length) return;
+  try {
+    await post('/api/job', { text: `이 사진은 내 인벤토리나 상자입니다. 모든 칸의 아이템과 개수를 정확히 읽어서 ${add ? '지금 기록된 재료에 더해' : '내 재료로 기록해'} 주세요. 건축물은 만들지 마세요.`, build: null, images });
+    S.reading = true; emit('draw');
+  } catch (x) { toast(why(x.message, nameOf(current()))); }
+});
 on('settings', async () => { links = await get('/api/providers'); drawThread(); });
 
 // Connecting an AI ----------------------------------------------------------

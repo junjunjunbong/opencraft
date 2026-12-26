@@ -1,10 +1,11 @@
 // The materials tab: a plain list in creative; in survival, how far the player's own resources go.
-import { materials, collect, alternatives } from '/src/items.js';
+import { materials, collect, alternatives, isOther } from '/src/items.js';
 import { kindOf } from '/src/steps.js';
 import { plan, impossible } from '/src/survival.js';
 import { ko, parseItems, searchItems, findItem } from '/src/names.js';
 import { $, el, icon, num, stacks, get, post, toast, openDialog } from './ui.js';
 import { S, on, emit, survival, partOn, layerName } from './state.js';
+import { slotWindow, packed, INVENTORY } from './gui.js';
 
 const page = $('items');
 const HOW = { craft: '제작대', cut: '석재 절단기', smelt: '화로', strip: '도끼로 껍질 벗기기', wet: '물에 적시기', shear: '가위', fill: '양동이에 담기', grow: '뼛가루로 키우기' };
@@ -42,42 +43,77 @@ async function fit(e) {
   } catch (x) { toast(x.message); } finally { e.target.disabled = false; }
 }
 
+const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
+const BOX = { ender_chest: '엔더 상자', chest: '상자', barrel: '통', shulker_box: '셜커 상자' };
+let chosen = null;
+
+/** Pictures of an inventory go through the connected AI, which reads every slot. */
+function photo(add) {
+  const f = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true });
+  f.onchange = () => f.files.length && emit('inventory-pictures', { files: [...f.files], add });
+  f.click();
+}
+
 function own() {
-  const { items, source, strangers } = S.player, odd = new Set(strangers), list = Object.entries(items).filter(([n]) => !odd.has(n)).sort((a, b) => b[1] - a[1]);
-  const from = source?.type === 'world' ? `“${source.name}”에서 불러옴` : source?.type === 'ai' ? 'AI가 기록함' : '';
+  const { items, source, strangers, containers } = S.player, odd = new Set(strangers), list = Object.entries(items).filter(([n]) => !odd.has(n) && !isOther(n)).sort((a, b) => b[1] - a[1]), world = source?.type === 'world', live = world && source.live, reading = S.reading;
   const box = el('textarea', { className: 'field', rows: 2, placeholder: '참나무 원목 64, 조약돌 3세트', ariaLabel: '가진 재료 적기' }), hint = el('div', { className: 'chips', hidden: true });
   box.oninput = () => {
     const last = /[^,\n;]*$/.exec(box.value)[0], word = last.replace(/\s*[\d,.]+\s*(세트|셋|스택|개)?\s*$/, '').trim(), found = word && !findItem(word) ? searchItems(word, 4) : [];
     hint.hidden = !found.length;
     hint.replaceChildren(...found.map(n => el('button', { type: 'button', textContent: ko(n), onclick: () => { box.value = `${box.value.slice(0, box.value.length - last.length)}${/^\s/.test(last) ? ' ' : ''}${ko(n)} `; hint.hidden = true; box.focus(); } })));
   };
-  const put = async add => {
+  const put = async () => {
     const { items: read, unknown } = parseItems(box.value);
-    if (Object.keys(read).length) { await post('/api/player', { items: read, add }); box.value = unknown.join(', '); }
+    if (Object.keys(read).length) { await post('/api/player', { items: read, add: true }); box.value = unknown.join(', '); }
     if (unknown.length) toast(`찾지 못한 이름: ${unknown.join(', ')}`);
   };
-  const line = ([n, c]) => row(n, [el('input', { type: 'number', min: 0, value: c, ariaLabel: `${ko(n)} 개수`, onchange: e => post('/api/player', { items: { ...items, [n]: Math.max(0, Math.floor(+e.target.value || 0)) } }) })], stacks(n, c));
-  const kids = [el('div', { className: 'stack' }, box, hint, el('div', { className: 'actions' }, el('button', { type: 'button', className: 'plain', textContent: '더하기', onclick: () => put(true) }), el('button', { type: 'button', className: 'plain', textContent: '월드에서 불러오기', onclick: worlds }), list.length ? el('button', { type: 'button', className: 'quiet', textContent: '모두 비우기', onclick: () => post('/api/player', { items: {} }) }) : null))];
-  if (list.length) kids.push(el('details', { open: list.length <= 12, style: 'margin-top:16px' }, el('summary', {}, `${list.length}가지 보기`, odd.size ? el('small', { textContent: `새 버전 아이템 ${odd.size}가지는 계산에서 뺍니다` }) : null), el('ul', { className: 'rows' }, ...list.map(line))));
-  return section('내 재료', el('small', { textContent: from }), ...kids);
+  const button = (text, fn, cls = 'plain') => el('button', { type: 'button', className: cls, textContent: text, onclick: fn, disabled: !!reading });
+  const kids = [];
+  if (reading) kids.push(el('p', { className: 'soft', textContent: '사진에서 아이템과 개수를 읽는 중입니다. 다 읽으면 여기에 나타납니다.' }));
+
+  if (containers) {
+    const inv = containers.find(c => c.kind === 'inventory'), rest = containers.filter(c => c !== inv && c.kind !== 'ender_chest'), ender = containers.find(c => c.kind === 'ender_chest'), hand = inv?.slots.find(s => s.slot === 40), show = c => slotWindow({ title: BOX[c.kind] || '상자', note: c.at ? c.at.join(', ') : '', slots: c.slots, rows: Math.max(3, Math.ceil((Math.max(...c.slots.map(s => s.slot)) + 1) / 9)) });
+    if (inv) kids.push(slotWindow({ title: '인벤토리', note: hand ? `왼손: ${ko(hand.item)}${hand.count > 1 ? ` ${hand.count}` : ''}` : '', slots: inv.slots, rows: 4, ...INVENTORY }));
+    if (ender) kids.push(show(ender));
+    if (rest.length) { const d = el('details', { open: rest.length <= 2 }, el('summary', { textContent: `주변 상자 ${rest.length}개` })); const fill = () => { if (d.open && d.children.length === 1) d.append(...rest.map(show)); }; d.ontoggle = fill; fill(); kids.push(d); }
+  } else if (list.length) {
+    const slots = packed(Object.fromEntries(list)), edit = el('div', { className: 'edit', hidden: true });
+    const pick = s => {
+      chosen = s.item; edit.hidden = false;
+      const n = el('input', { className: 'field', type: 'number', min: 0, value: items[s.item], ariaLabel: `${ko(s.item)} 개수` }), save = v => { chosen = null; post('/api/player', { items: { ...items, [s.item]: Math.max(0, Math.floor(+v || 0)) } }); };
+      n.onkeydown = e => { if (e.key === 'Enter') save(n.value); };
+      edit.replaceChildren(el('b', { textContent: ko(s.item) }), n, button('바꾸기', () => save(n.value)), button('빼기', () => save(0), 'quiet'));
+      n.focus({ preventScroll: true }); n.select();
+    };
+    kids.push(slotWindow({ title: '내 재료', slots, rows: Math.max(3, Math.ceil(slots.length / 9)), pick }), edit);
+    if (chosen && items[chosen]) pick({ item: chosen });
+  }
+  if (odd.size) kids.push(el('p', { className: 'soft', style: 'margin-top:8px', textContent: `이 버전이 모르는 새 아이템 ${odd.size}가지는 계산에서 뺍니다.` }));
+
+  if (world) kids.push(el('div', { className: 'actions' }, button('지금 다시 읽기', async () => { try { await post('/api/player/sync'); toast('월드에서 다시 읽었습니다'); } catch (e) { toast(e.message); } }), live ? button('연동 끊기', () => post('/api/player/unlink'), 'quiet') : null, button('다른 월드', worlds, 'quiet')));
+  else kids.push(el('div', { className: 'actions' }, button('월드와 연동', worlds), button(list.length ? '사진으로 더하기' : '사진으로 읽기', () => photo(list.length > 0)), list.length ? button('모두 비우기', () => post('/api/player', { items: {} }), 'quiet') : null));
+  const typing = el('div', { className: 'stack' }, box, hint, el('div', { className: 'actions', style: 'margin-top:8px' }, button('더하기', put), world ? el('small', { textContent: '직접 더하면 월드 연동이 끊깁니다.' }) : null));
+  kids.push(el('details', { open: !list.length, style: 'margin-top:16px' }, el('summary', { textContent: '글로 적기' }), typing));
+  const from = live ? el('small', { className: 'live', textContent: `${source.name}, ${ago(source.time)} 갱신` }) : world ? el('small', { textContent: `${source.name}, ${ago(source.time)}` }) : source?.type === 'ai' ? el('small', { textContent: 'AI가 읽음. 틀린 칸은 눌러서 고치세요' }) : null;
+  return section('내 인벤토리', from, ...kids);
 }
 
 function survivalPage() {
   const { B, sim, player } = S, needs = materials(B, i => partOn(i) && kindOf(B, i) === 'build'), p = plan(needs, player.items), empty = !Object.keys(player.items).length, no = impossible(B), full = sim.placed === sim.total;
   const out = [], pct = Math.floor(sim.share * 100);
   if (no.length) out.push(el('p', { className: 'bad' }, `서바이벌에서 구할 수 없는 블록이 있습니다: ${no.map(m => ko(m.name)).join(', ')}`));
-  if (empty) out.push(el('section', {}, el('p', { id: 'share', textContent: '가진 재료를 알려주면 어디까지 지을 수 있는지 계산합니다' }), el('p', { className: 'soft', textContent: '월드에서 인벤토리와 주변 상자를 불러오거나 직접 적을 수 있습니다. 만들기에서 인벤토리 캡처를 보여줘도 됩니다.' })), own());
+  if (empty) out.push(el('section', {}, el('p', { id: 'share', textContent: '가진 재료를 알려주면 어디까지 지을 수 있는지 계산합니다' }), el('p', { className: 'soft', textContent: '월드와 연동하면 인벤토리와 주변 상자가 저절로 들어옵니다. 인벤토리 캡처를 올려도 읽어냅니다.' })), own());
   else {
     const at = S.steps[sim.stuck], lack = sim.steps[sim.stuck]?.lacking[0];
     out.push(el('section', {}, el('p', { id: 'share', textContent: full ? '가진 재료로 끝까지 지을 수 있습니다' : `가진 재료로 ${pct}%까지 지을 수 있습니다` }), el('progress', { className: 'good', max: sim.total || 1, value: sim.placed }),
       at ? el('p', { id: 'where', className: 'soft', textContent: `블록 ${num(sim.total)}개 중 ${num(sim.placed)}개. ${B.partNames[at.part]}의 ${layerName(at.y)}에서 ${ko(lack.name)}부터 모자랍니다.` }) : null,
       el('div', { className: 'actions' }, full ? null : el('button', { type: 'button', className: B.swapped ? 'plain' : 'main', textContent: '가진 재료에 맞추기', onclick: fit }), B.swapped ? swappedNote() : null)));
   }
+  if (!empty) out.push(own());
   if (p.missing.length) out.push(section(empty ? '모아야 할 재료' : '더 모아야 할 재료', null, el('ul', { className: 'rows' }, ...p.missing.map(m => row(m.name, amount(m.name, m.count), where(m.name), empty ? '' : 'short')))));
   const tools = [...p.tools].filter(t => t === 'silk' || t === 'shears' || t === 'axe').map(t => ({ silk: '섬세한 손길이 붙은 도구', shears: '가위', axe: '도끼' })[t]);
   if (p.crafts.length) out.push(el('section', {}, el('details', {}, el('summary', {}, '만드는 순서', el('small', { textContent: `${p.crafts.length}가지${p.fuel ? `, 연료로 석탄 ${num(p.fuel)}개쯤` : ''}` })),
     el('ul', { className: 'rows' }, ...p.crafts.map(c => row(c.item, amount(c.item, c.count), `${Object.entries(c.need).map(([k, n]) => `${ko(alternatives(k)[0])}${alternatives(k).length > 1 ? ' 등' : ''} ${num(n)}`).join(', ')} (${HOW[c.how]})`))), tools.length ? el('p', { className: 'soft', textContent: `필요한 도구: ${tools.join(', ')}` }) : null)));
-  if (!empty) out.push(own());
   out.push(el('section', {}, el('details', {}, el('summary', { textContent: '건물에 들어가는 전체 재료' }), el('ul', { className: 'rows' }, ...needs.map(m => { const h = player.items[m.name] || 0; return row(m.name, [`${num(Math.min(h, m.count))} / ${num(m.count)}`], '', h >= m.count ? 'good' : ''); })))));
   return out;
 }
@@ -92,16 +128,16 @@ export function drawItems() {
 on('draw', drawItems);
 
 async function worlds() {
-  const near = el('input', { type: 'checkbox', checked: true }), path = el('input', { className: 'field', placeholder: '월드 폴더 경로', ariaLabel: '월드 폴더 경로' }), list = el('div', { className: 'choices' }, el('p', { className: 'soft', textContent: '이 컴퓨터의 월드를 찾는 중입니다.' }));
+  const near = el('input', { type: 'checkbox', checked: true }), live = el('input', { type: 'checkbox', checked: true }), path = el('input', { className: 'field', placeholder: '월드 폴더 경로', ariaLabel: '월드 폴더 경로' }), list = el('div', { className: 'choices' }, el('p', { className: 'soft', textContent: '이 컴퓨터의 월드를 찾는 중입니다.' }));
   const load = async p => {
     try {
-      const { world: w } = await post('/api/player/world', { path: p, near: near.checked }), n = o => `${num(o.count)}개`;
+      const { world: w } = await post('/api/player/world', { path: p, near: near.checked, live: live.checked }), n = o => `${num(o.count)}개`;
       $('worlds').close();
       toast(`${w.name}: 가진 것 ${n(w.carried)}, 엔더 상자 ${n(w.ender)}${near.checked ? `, 주변 상자 ${num(w.stored.boxes)}개에서 ${n(w.stored)}` : ''}${w.notes.length ? '. 상자는 읽지 못했습니다' : ''}`);
     } catch (e) { toast(/level\.dat/.test(e.message) ? '자바판 월드 폴더가 아닙니다. level.dat이 들어 있는 폴더를 고르세요.' : e.message); }
   };
-  openDialog('worlds', '월드에서 불러오기', el('div', { className: 'stack' }, el('p', { textContent: '자바판 월드를 골라주세요. 읽기만 하고 월드는 바꾸지 않습니다. 게임에서 저장하고 나온 뒤에 불러오면 가장 정확합니다.' }), el('label', { style: 'display:flex;gap:8px;align-items:center;font-weight:600' }, near, '내 주변 100블록 안의 상자, 통, 셜커 상자까지')), list,
-    el('div', { className: 'stack' }, el('h2', { textContent: '목록에 없다면' }), path, el('button', { type: 'button', className: 'plain', textContent: '이 폴더에서 불러오기', onclick: () => load(path.value.trim()) })));
+  openDialog('worlds', '월드와 연동', el('div', { className: 'stack' }, el('p', { textContent: '자바판 월드를 골라주세요. 읽기만 하고 월드는 바꾸지 않습니다.' }), el('label', { className: 'check' }, live, el('span', {}, '게임이 저장될 때마다 자동으로 갱신', el('small', { style: 'display:block;font-weight:400', textContent: '게임에서 Esc를 누르면 저장되니, 그때마다 여기도 바뀝니다.' }))), el('label', { className: 'check' }, near, '내 주변 100블록 안의 상자, 통, 셜커 상자까지')), list,
+    el('div', { className: 'stack' }, el('h2', { textContent: '목록에 없다면' }), path, el('button', { type: 'button', className: 'plain', textContent: '이 폴더와 연동', onclick: () => load(path.value.trim()) })));
   try {
     const all = await get('/api/worlds');
     list.replaceChildren(...(all.length ? all.map(w => el('div', { className: 'choice' }, el('button', { type: 'button', onclick: () => load(w.path) }, w.name, el('small', { textContent: new Date(w.time).toLocaleDateString('ko-KR') })))) : [el('p', { className: 'soft', textContent: '이 컴퓨터에서 마인크래프트 월드를 찾지 못했습니다. 다른 곳에 있다면 아래에 폴더 경로를 적어주세요.' })]));

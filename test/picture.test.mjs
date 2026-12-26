@@ -7,6 +7,7 @@ import { compile } from '../src/build.js';
 import { render } from '../src/render.js';
 import { decode, crop, ruled, project, solveCamera, betterProportions, locate, sideBySide, outlined } from '../src/picture.js';
 import jpeg from 'jpeg-js';
+import { findSlots, slotSheets } from '../src/slots.js';
 const data = f => JSON.parse(fs.readFileSync(new URL(`../data/${f}.json`, import.meta.url)));
 initCatalog(data('blocks')); initItems(data('items'));
 const build = compile(JSON.parse(fs.readFileSync(new URL('../examples/inn.json', import.meta.url))));
@@ -44,4 +45,24 @@ test('the build drawn from the camera covers the same picture', () => {
   assert.deepEqual([j.w, j.h], [w, h]);
   assert.throws(() => decode(Buffer.from('GIF89a')), /PNG or JPEG/);
   assert.equal(crop(a, [0, 0, 0.5, 0.5], 200).w, 200);
+});
+
+/** The game's own window: light panel, grey slots with a dark upper and a white lower edge, here at interface scale s. */
+function chest(s, filled) {
+  const w = 300 * s, h = 190 * s, rgb = new Uint8Array(w * h * 3), put = (x, y, a, b, c) => { for (let j = y * s; j < (y + b) * s; j++) for (let i = x * s; i < (x + a) * s; i++) rgb.set(c, (j * w + i) * 3); };
+  put(0, 0, 300, 190, [96, 140, 70]); put(60, 10, 176, 166, [198, 198, 198]);
+  const grid = (y0, rows) => { for (let r = 0; r < rows; r++) for (let c = 0; c < 9; c++) { const x = 67 + c * 18, y = y0 + r * 18; put(x, y, 18, 18, [139, 139, 139]); put(x, y, 17, 1, [55, 55, 55]); put(x, y, 1, 17, [55, 55, 55]); put(x + 1, y + 17, 17, 1, [255, 255, 255]); put(x + 17, y + 1, 1, 17, [255, 255, 255]); } };
+  grid(27, 3); grid(93, 3); grid(151, 1);
+  filled.forEach(n => { const r = Math.floor(n / 9), y = r < 3 ? 27 + r * 18 : r < 6 ? 93 + (r - 3) * 18 : 151; put(67 + (n % 9) * 18 + 3, y + 3, 12, 12, [150, 90, 40]); });
+  return { w, h, rgb };
+}
+test('slots of a screenshot are found at any interface scale', () => {
+  for (const s of [1, 2, 3, 4]) {
+    const slots = findSlots(chest(s, [0, 8, 30, 62]));
+    assert.equal(slots.length, 63, `scale ${s}`);
+    assert.deepEqual(slots.map((x, i) => (x.full ? i : -1)).filter(i => i >= 0), [0, 8, 30, 62]);
+    assert.deepEqual([slots[0].x, slots[0].y, slots[0].size], [68 * s, 28 * s, 16 * s]);
+    assert.equal(slotSheets(chest(s, [0, 8]), slots).length, 1);
+  }
+  assert.equal(findSlots(decode(render(build, { width: 640, height: 400 }))), null, 'a building has no slots');
 });

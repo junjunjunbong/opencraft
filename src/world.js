@@ -65,6 +65,9 @@ function count(stack, out, depth = 0) {
   for (const e of stack.tag?.BlockEntityTag?.Items || stack.tag?.Items || []) count(e, out, depth + 1);
 }
 
+/** Stacks as they lie in their slots, for showing an inventory the way the game does. */
+const slots = list => (list || []).map(s => ({ slot: Number(s.Slot ?? s.slot ?? 0), item: id(s.id), count: Number(s.count ?? s.Count ?? 1) })).filter(s => s.item && s.count > 0);
+
 const DIMS = { overworld: ['dimensions/minecraft/overworld/region', 'region'], the_nether: ['dimensions/minecraft/the_nether/region', 'DIM-1/region'], the_end: ['dimensions/minecraft/the_end/region', 'DIM1/region'] };
 const STORES = /^(chest|trapped_chest|barrel|(\w+_)?shulker_box)$/;
 
@@ -102,10 +105,13 @@ function* chunks(world, dim, cx, cz, r) {
  */
 export function readWorld(world, { radius = 6 } = {}) {
   if (!isWorld(world)) throw new Error(`"${world}" is not a Minecraft Java world: it has no level.dat.`);
-  const data = level(world), p = player(world, data), carried = {}, ender = {}, stored = {}, notes = [];
+  const data = level(world), p = player(world, data), carried = {}, ender = {}, stored = {}, notes = [], containers = [];
   for (const s of p.Inventory || []) count(s, carried);
   for (const s of Object.values(p.equipment || {})) count(s, carried);
   for (const s of p.EnderItems || []) count(s, ender);
+  const hand = p.equipment?.offhand;
+  containers.push({ kind: 'inventory', slots: [...slots(p.Inventory).filter(s => s.slot >= 0 && s.slot < 36), ...slots(p.Inventory).filter(s => s.slot === -106).map(s => ({ ...s, slot: 40 })), ...(hand ? slots([{ ...hand, Slot: 40 }]) : [])] });
+  if (p.EnderItems?.length) containers.push({ kind: 'ender_chest', slots: slots(p.EnderItems) });
   const pos = (p.Pos || []).map(Number), dim = typeof p.Dimension === 'number' ? { 0: 'overworld', [-1]: 'the_nether', 1: 'the_end' }[p.Dimension] : id(p.Dimension || 'overworld');
   let boxes = 0;
   if (radius > 0 && pos.length === 3) {
@@ -115,6 +121,7 @@ export function readWorld(world, { radius = 6 } = {}) {
           if (!STORES.test(id(e.id)) || !e.Items?.length) continue;
           boxes++;
           for (const s of e.Items) count(s, stored);
+          containers.push({ kind: id(e.id).replace(/^trapped_|^\w+_(?=shulker)/, ''), at: [e.x, e.y, e.z].map(Number), slots: slots(e.Items) });
         }
       }
     } catch (e) { notes.push(e.message); }
@@ -124,6 +131,6 @@ export function readWorld(world, { radius = 6 } = {}) {
   const kinds = o => ({ kinds: Object.keys(o).length, count: Object.values(o).reduce((a, n) => a + n, 0) });
   return {
     name: data.LevelName || path.basename(world), version: data.Version?.Name || null, mode: { 0: 'survival', 1: 'creative' }[p.playerGameType ?? data.GameType] || null,
-    items, carried: kinds(carried), ender: kinds(ender), stored: { ...kinds(stored), boxes }, position: pos.map(Math.floor), dimension: dim, notes,
+    items, carried: kinds(carried), ender: kinds(ender), stored: { ...kinds(stored), boxes }, position: pos.map(Math.floor), dimension: dim, notes, containers,
   };
 }

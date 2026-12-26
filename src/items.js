@@ -6,6 +6,8 @@ export function initItems(json) { IT = json; costs = null; }
 export const itemData = () => IT;
 export const stackSize = item => IT?.stack[item] ?? 64;
 export const isItem = name => IT.items.includes(name);
+/** Tools, food and other things that are real but never part of a build. */
+export const isOther = name => IT.others.includes(name);
 
 // Blocks whose item has another name. Everything else is placed with an item of the same name.
 const PLACED_WITH = {
