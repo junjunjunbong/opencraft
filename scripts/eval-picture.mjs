@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const [scene, provider, out, model] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
-Object.assign(process.env, { OPENCRAFT_HOME: path.resolve(out, 'home'), OPENCRAFT_NO_EXAMPLES: '1', OPENCRAFT_VIEWER: 'http://localhost:4180/' });
+Object.assign(process.env, { OPENCRAFT_TRACE: path.resolve(out, 'trace.jsonl'), OPENCRAFT_HOME: path.resolve(out, 'home'), OPENCRAFT_NO_EXAMPLES: '1', OPENCRAFT_VIEWER: 'http://localhost:4180/' });
 const { ROOT, events } = await import('../src/home.js');
 const store = await import('../src/store.js');
 const { compile } = await import('../src/build.js');

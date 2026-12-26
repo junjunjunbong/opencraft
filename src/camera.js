@@ -1,0 +1,463 @@
+// Where a picture was taken from, and how large the things in it are.
+// A camera is { eye, yaw, pitch, fov }: yaw 0 looks at the south front, 90 at the east side; pitch is how far it looks down.
+//
+// Everything in Minecraft runs along three directions, so every straight edge in a picture points at one of three vanishing
+// points. That gives away the direction of the camera from the pixels alone. Corners that somebody points at then only
+// have to say what belongs together; the pixels say exactly where it is, and whole blocks say how large.
+import { crop } from './picture.js';
+
+const rad = a => (a * Math.PI) / 180, deg = a => (a * 180) / Math.PI;
+const GAME_FOV = 70;
+function axes(yaw, pitch) {
+  const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+  return { back: [sy * cp, sp, cy * cp], right: [cy, 0, -sy], up: [-sy * sp, cp, -cy * sp] };
+}
+/** Where a point in space lands in the picture, as fractions, and how far away it is. */
+export function project(cam, p, aspect) {
+  const { back, right, up } = axes(rad(cam.yaw), rad(cam.pitch)), d = p.map((v, i) => v - cam.eye[i]), t = Math.tan(rad(cam.fov) / 2);
+  const z = -(d[0] * back[0] + d[1] * back[1] + d[2] * back[2]), x = d[0] * right[0] + d[2] * right[2], y = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
+  return [0.5 + x / z / t / aspect / 2, 0.5 - y / z / t / 2, z];
+}
+/** The spot in space behind a spot in the picture, on a plane such as { z: 5 } or { y: 1 }. */
+export function locate(cam, [u, v], plane, aspect) {
+  const a = 'xyz'.split('').findIndex(k => typeof plane[k] === 'number');
+  if (a < 0) throw new Error('Say which plane the spot is on: x, y or z.');
+  const { back, right, up } = axes(rad(cam.yaw), rad(cam.pitch)), t = Math.tan(rad(cam.fov) / 2), sx = (u - 0.5) * 2 * t * aspect, sy = (0.5 - v) * 2 * t;
+  const d = [0, 1, 2].map(i => right[i] * sx + up[i] * sy - back[i]), n = (plane['xyz'[a]] - cam.eye[a]) / d[a];
+  return n > 0 && Number.isFinite(n) ? cam.eye.map((e, i) => (i === a ? plane['xyz'[a]] : e + d[i] * n)) : null;
+}
+
+// Direction -----------------------------------------------------------------------
+
+/**
+ * Straight edges in a picture, as { x, y, dx, dy, len }: the middle and direction in picture heights from the centre, up positive.
+ * Neighbouring pixels whose brightness changes in the same direction are gathered into one stretch, then a line is fitted.
+ */
+export function segments(img) {
+  const c = crop(img, [0, 0, 1, 1], Math.min(1280, img.w), 4000), { w, h } = c, n = w * h, soft = new Float32Array(n * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) {
+    let s = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += c.rgb[(Math.max(0, Math.min(h - 1, y + j)) * w + Math.max(0, Math.min(w - 1, x + i))) * 3 + k] * (2 - Math.abs(i)) * (2 - Math.abs(j));
+    soft[(y * w + x) * 3 + k] = s / 16;
+  }
+  const size = new Float32Array(n), way = new Float32Array(n), order = [];
+  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+    const o = y * w + x; let best = 0;
+    for (let k = 0; k < 3; k++) {
+      const a = soft[o * 3 + k], b = soft[(o + 1) * 3 + k], d = soft[(o + w) * 3 + k], e = soft[(o + w + 1) * 3 + k], gx = (b + e - a - d) / 2, gy = (d + e - a - b) / 2, m = gx * gx + gy * gy;
+      if (m > best) { best = m; way[o] = Math.atan2(gy, gx); }
+    }
+    size[o] = Math.sqrt(best);
+    if (size[o] > 5) order.push(o);
+  }
+  order.sort((a, b) => size[b] - size[a]);
+  const used = new Uint8Array(n), out = [], turn = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return Math.abs(a); };
+  for (const seed of order) {
+    if (used[seed]) continue;
+    const region = [seed]; let cx = Math.cos(way[seed]), cy = Math.sin(way[seed]), angle = way[seed];
+    used[seed] = 1;
+    for (let i = 0; i < region.length; i++) {
+      const o = region[i], x = o % w, y = (o - x) / w;
+      for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+        const X = x + k, Y = y + j, q = Y * w + X;
+        if (X < 0 || Y < 0 || X >= w || Y >= h || used[q] || size[q] <= 5 || turn(way[q] - angle) > 0.39) continue;
+        used[q] = 1; region.push(q); cx += Math.cos(way[q]); cy += Math.sin(way[q]); angle = Math.atan2(cy, cx);
+      }
+    }
+    if (region.length < 14) continue;
+    const fit = list => {
+      let m = 0, mx = 0, my = 0, a = 0, b = 0, d = 0;
+      for (const o of list) { const s = size[o], x = o % w, y = (o - x) / w; m += s; mx += x * s; my += y * s; }
+      mx /= m; my /= m;
+      for (const o of list) { const s = size[o], x = o % w - mx, y = (o - o % w) / w - my; a += s * x * x; b += s * x * y; d += s * y * y; }
+      const t = 0.5 * Math.atan2(2 * b, a - d); return { mx, my, ux: Math.cos(t), uy: Math.sin(t) };
+    };
+    let l = fit(region), near = region.filter(o => { const x = o % w - l.mx, y = (o - o % w) / w - l.my; return Math.abs(x * l.uy - y * l.ux) < 1.6; });
+    if (near.length < 12) continue;
+    l = fit(near);
+    let lo = 1e9, hi = -1e9; const along = new Set();
+    for (const o of near) { const x = o % w - l.mx, y = (o - o % w) / w - l.my, t = x * l.ux + y * l.uy; lo = Math.min(lo, t); hi = Math.max(hi, t); along.add(Math.round(t)); }
+    const len = hi - lo + 1;
+    if (len < 14 || along.size < len * 0.75 || near.length < region.length * 0.55) continue;
+    // The line must run across the direction in which the brightness changes.
+    if (Math.abs(Math.cos(angle) * l.ux + Math.sin(angle) * l.uy) > 0.3) continue;
+    const mid = (lo + hi) / 2;
+    out.push({ x: (l.mx + l.ux * mid + 1 - w / 2) / h, y: (h / 2 - l.my - l.uy * mid - 1) / h, dx: l.ux, dy: -l.uy, len: len / h, px: len });
+  }
+  return out;
+}
+
+/** How well the edges agree with a camera; wide: how many degrees off still counts. per: support for each of the three directions. */
+function agreement(list, yaw, pitch, F, wide, per) {
+  const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch), D = [[cy, -sy * sp, sy * cp], [0, cp, sp], [-sy, -cy * sp, cy * cp]], sum = [0, 0, 0];
+  for (const s of list) {
+    const u = s.x / F, v = s.y / F, reach = Math.hypot(rad(wide), 2 / s.px), r2 = reach * reach;
+    let best = 1e9, which = 0;
+    for (let a = 0; a < 3; a++) {
+      const ex = D[a][0] + u * D[a][2], ey = D[a][1] + v * D[a][2], c = ex * s.dy - ey * s.dx, m = (c * c) / (ex * ex + ey * ey + 1e-12);
+      if (m < best) { best = m; which = a; }
+    }
+    if (best < r2) { const k = 1 - best / r2; sum[which] += Math.min(s.px, 160) * k * k; }
+  }
+  if (per) return sum;
+  return sum[0] + sum[1] + sum[2];
+}
+
+/** Which way the camera looked: { yaw (0 to 90, the side is not known), pitch, fov, sure }, or null when the picture does not show it. */
+export function orient(img, { fov, list = segments(img) } = {}) {
+  if (list.length < 12) return null;
+  const total = list.reduce((a, s) => a + Math.min(s.px, 160), 0), focal = f => 0.5 / Math.tan(rad(f) / 2), start = [];
+  for (const f of fov ? [fov] : [70]) for (let y = 0; y < 90; y += 2) for (let p = -60; p <= 80; p += 2) start.push([y, p, f, agreement(list, rad(y), rad(p), focal(f), 3)]);
+  start.sort((a, b) => b[3] - a[3]);
+  const picks = [];
+  for (const s of start) { if (picks.every(p => Math.abs(p[1] - s[1]) > 5 || Math.abs(((p[0] - s[0] + 135) % 90) - 45) > 5)) picks.push(s); if (picks.length >= 8) break; }
+  const climb = (s, wide, step, open) => {
+    let [y, p, f] = s, best = agreement(list, rad(y), rad(p), focal(f), wide);
+    for (let d = step; d > step / 40; d /= 2) for (let moved = true, n = 0; moved && n < 40; n++) {
+      moved = false;
+      for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], ...(open ? [[0, 0, 3], [0, 0, -3], [1, 0, 3], [-1, 0, -3], [1, 0, -3], [-1, 0, 3], [0, 1, 3], [0, -1, -3], [0, 1, -3], [0, -1, 3]] : [])]) {
+        const q = [y + a * d, p + b * d, Math.max(25, Math.min(115, f + c * d))], v = agreement(list, rad(q[0]), rad(q[1]), focal(q[2]), wide);
+        if (v > best) { [y, p, f] = q; best = v; moved = true; }
+      }
+    }
+    return [y, p, f, best];
+  };
+  const fine = open => picks.map(s => climb(climb(s, 2, 2, open), 1, 0.5, open)).sort((a, b) => b[3] - a[3])[0];
+  // The game's own angle is by far the most common, so another one has to earn it.
+  let best = fine(false);
+  if (!fov) { const free = fine(true); if (free[3] > best[3] * 1.08) best = free; }
+  const per = agreement(list, rad(best[0]), rad(best[1]), focal(best[2]), 1, true);
+  return { yaw: ((best[0] % 90) + 90) % 90, pitch: best[1], fov: best[2], sure: best[3] / total, per: per.map(v => v / total), edges: list.length };
+}
+
+// Position from points --------------------------------------------------------------
+
+/** Residuals of a guess: how far each point lands from where it was seen, in picture heights. */
+function miss(v, points, aspect, prior) {
+  const [ex, ey, ez, yaw, pitch, lt] = v, { back, right, up } = axes(yaw, pitch), t = Math.exp(lt), out = [];
+  for (const { at, seen } of points) {
+    const a = at[0] - ex, b = at[1] - ey, c = at[2] - ez, z = -(a * back[0] + b * back[1] + c * back[2]);
+    if (z < 0.2) { out.push(3 + (0.2 - z), 3); continue; }
+    out.push((a * right[0] + c * right[2]) / z / t / 2 - (seen[0] - 0.5) * aspect, -(a * up[0] + b * up[1] + c * up[2]) / z / t / 2 - (seen[1] - 0.5));
+  }
+  out.push(prior * (lt - Math.log(Math.tan(rad(GAME_FOV) / 2))), 0.3 * Math.max(0, Math.abs(pitch) - 1.45));
+  return out;
+}
+const sum2 = r => r.reduce((a, x) => a + x * x, 0);
+
+/** Levenberg-Marquardt: change the free numbers of v until the residuals of f are as small as they get. */
+function descend(v, f, free, rounds) {
+  let r = f(v), e = sum2(r), damp = 1e-2;
+  const n = free.length;
+  for (let it = 0; it < rounds; it++) {
+    const J = free.map(k => { const h = k === 3 || k === 4 || k === 5 ? 1e-5 : 1e-3, w = [...v]; w[k] += h; return f(w).map((x, i) => (x - r[i]) / h); });
+    const A = J.map((a, i) => J.map((b, j) => a.reduce((s, x, m) => s + x * b[m], 0) * (i === j ? 1 + damp : 1) + (i === j ? 1e-12 : 0))), g = J.map(a => -a.reduce((s, x, m) => s + x * r[m], 0));
+    // Solve A d = g by elimination.
+    for (let i = 0; i < n; i++) { let p = i; for (let j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j; [A[i], A[p]] = [A[p], A[i]]; [g[i], g[p]] = [g[p], g[i]]; for (let j = i + 1; j < n; j++) { const m = A[j][i] / A[i][i]; for (let k = i; k < n; k++) A[j][k] -= m * A[i][k]; g[j] -= m * g[i]; } }
+    const d = Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) d[i] = (g[i] - A[i].slice(i + 1).reduce((s, x, m) => s + x * d[i + 1 + m], 0)) / A[i][i];
+    if (d.some(x => !Number.isFinite(x))) break;
+    const w = [...v]; free.forEach((k, i) => { w[k] += d[i]; });
+    const q = f(w), m = sum2(q);
+    if (m < e) { const gain = e - m; v = w; r = q; e = m; damp = Math.max(1e-7, damp / 4); if (gain < 1e-12) break; } else { damp *= 6; if (damp > 1e8) break; }
+  }
+  return { v, e };
+}
+const refine = (v, points, aspect, prior, free, rounds) => descend(v, w => miss(w, points, aspect, prior), [0, 1, 2, 3, 4, 5].slice(0, free), rounds);
+
+const spread = points => { const c = [0, 1, 2].map(i => points.reduce((a, p) => a + p.at[i], 0) / points.length); return { c, size: Math.max(2, ...points.map(p => Math.hypot(...p.at.map((v, i) => v - c[i])))) }; };
+const finish = ({ v, e }, points, aspect) => {
+  const cam = { eye: v.slice(0, 3), yaw: ((v[3] * 180) / Math.PI % 360 + 540) % 360 - 180, pitch: (v[4] * 180) / Math.PI, fov: (Math.atan(Math.exp(v[5])) * 360) / Math.PI };
+  const off = points.map(p => { const [x, y, z] = project(cam, p.at, aspect); return z > 0 ? Math.hypot((x - p.seen[0]) * aspect, y - p.seen[1]) : 9; });
+  return { cam, off, error: Math.sqrt(off.reduce((a, x) => a + x * x, 0) / off.length), e };
+};
+
+/**
+ * Find the camera from points whose place in space and in the picture are both known.
+ * Needs four points that are not all on one wall. error is the average miss as a fraction of the picture height.
+ */
+export function solveCamera(points, aspect, { fov } = {}) {
+  if (points.length < 4) throw new Error('Give at least 4 points, better 6 to 10, on two sides of the building and at different heights.');
+  const { c, size } = spread(points), free = fov || points.length < 5 ? 5 : 6, prior = free === 6 ? 0.008 : 0;
+  let best = null;
+  const lt = Math.log(Math.tan(rad(fov || GAME_FOV) / 2)), starts = [];
+  for (let yaw = 0; yaw < 360; yaw += 30) for (const pitch of [3, 22, 45]) for (const far of [2, 4.5]) { const { back } = axes(rad(yaw), rad(pitch)); starts.push([...c.map((v, i) => v + back[i] * size * far), rad(yaw), rad(pitch), lt]); }
+  // A few quick steps for every start, then full care for the best ones.
+  const quick = starts.map(v => refine(v, points, aspect, prior, free, 8)).sort((a, b) => a.e - b.e).slice(0, 6);
+  for (const q of quick) { const r = refine(q.v, points, aspect, prior, free, 60); if (!best || r.e < best.e) best = r; }
+  return finish(best, points, aspect);
+}
+
+
+// Walls seen straight on -------------------------------------------------------------
+/**
+ * Cut a wall out of the picture as if one stood right in front of it. axis and value say which plane: ('z', 5) is a front.
+ * across and up are the ranges in blocks, per the pixels per block. Spots outside the picture are NaN.
+ */
+export function flatten(img, cam, axis, value, across, up, per) {
+  const w = Math.round((across[1] - across[0]) * per), h = Math.round((up[1] - up[0]) * per), f = new Float32Array(w * h * 3).fill(NaN), aspect = img.w / img.h;
+  const at = axis === 'z' ? (p, q) => [p, q, value] : axis === 'x' ? (p, q) => [value, q, p] : (p, q) => [p, value, q];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const [u, v, z] = project(cam, at(across[0] + (i + 0.5) / per, axis === 'y' ? up[0] + (j + 0.5) / per : up[1] - (j + 0.5) / per), aspect), x = u * img.w - 0.5, y = v * img.h - 0.5, X = Math.floor(x), Y = Math.floor(y);
+    if (z < 0.2 || X < 0 || Y < 0 || X >= img.w - 1 || Y >= img.h - 1) continue;
+    const a = x - X, b = y - Y, o = (Y * img.w + X) * 3, d = img.rgb, r = img.w * 3;
+    for (let k = 0; k < 3; k++) f[(j * w + i) * 3 + k] = (d[o + k] * (1 - a) + d[o + 3 + k] * a) * (1 - b) + (d[o + r + k] * (1 - a) + d[o + r + 3 + k] * a) * b;
+  }
+  return { w, h, f, per };
+}
+
+/**
+ * Find the block grid on a flattened wall. Borders between blocks show as lines at equal distances, whatever the blocks are.
+ * For each distance in lags (in the units of the wall) returns how clearly lines at that distance stand out, and where the
+ * first one is, once across the wall and once up.
+ */
+function grids({ w, h, f, per }, lags) {
+  return [0, 1].map(dir => {
+    const n = dir ? h : w, m = dir ? w : h, line = new Float32Array(n + 1), r = Math.round(per * 0.6);
+    for (let i = 1; i < n; i++) {
+      let s = 0, c = 0;
+      for (let j = 0; j < m; j++) { const p = (dir ? i * w + j : j * w + i) * 3, q = p - (dir ? w : 1) * 3, e = (f[p] - f[q]) ** 2 + (f[p + 1] - f[q + 1]) ** 2 + (f[p + 2] - f[q + 2]) ** 2; if (Number.isFinite(e)) { s += Math.min(30, Math.sqrt(e)); c++; } }
+      line[i] = c > m * 0.3 ? s / c : NaN;
+    }
+    const rise = new Float32Array(n + 1); let dev = 0, count = 0;
+    for (let i = 1; i < n; i++) { let s = 0, c = 0; for (let k = Math.max(1, i - r); k <= Math.min(n - 1, i + r); k++) if (Number.isFinite(line[k])) { s += line[k]; c++; } if (Number.isFinite(line[i])) { rise[i] = line[i] - s / c; dev += rise[i] ** 2; count++; } }
+    dev = Math.sqrt(dev / Math.max(1, count)) || 1;
+    const found = lags.map(L => {
+      let top = 0, at = 0;
+      for (let start = 0; start < L * per; start += 0.5) { let s = 0, t = 0; for (let x = start; x < n; x += L * per) { const X = Math.round(x); if (X < 1 || X >= n) continue; s += Math.max(rise[X], (rise[X - 1] || 0) * 0.9, (rise[X + 1] || 0) * 0.9); t++; } const z = t > 1 ? s / Math.sqrt(t) / dev : 0; if (z > top) { top = z; at = start / per; } }
+      return { top, at };
+    });
+    const usual = found.map(x => x.top).sort((a, b) => a - b)[found.length >> 1];
+    return found.map(x => ({ clear: Math.max(0, x.top - usual), at: x.at }));
+  });
+}
+
+// Position and sizes from points and pixels ----------------------------------------
+/** Shared coordinates of the points, and which of them every point uses. */
+function layout(points) {
+  const vals = [0, 1, 2].map(a => [...new Set(points.map(p => p.at[a]))].sort((x, y) => x - y)), at = points.map(p => p.at.map((v, a) => vals[a].indexOf(v)));
+  return { vals, at, n: [3, 3 + vals[0].length, 3 + vals[0].length + vals[1].length] };
+}
+
+/** Straight edges of the building that follow from the points: pairs that differ in one direction only, nearest neighbours first. */
+function edgesOf(at) {
+  const out = [];
+  for (let a = 0; a < 3; a++) {
+    const lines = new Map();
+    at.forEach((p, i) => { const k = p.filter((_, b) => b !== a).join(); if (!lines.has(k)) lines.set(k, []); lines.get(k).push(i); });
+    for (const l of lines.values()) { const s = [...new Map(l.map(i => [at[i][a], i])).entries()].sort((x, y) => x[0] - y[0]).map(x => x[1]); for (let i = 0; i + 1 < s.length; i++) out.push([s[i], s[i + 1]]); }
+  }
+  return out;
+}
+
+/** The picture as three smooth layers. */
+function layers(img) {
+  const c = crop(img, [0, 0, 1, 1], Math.min(1600, img.w), 4000), f = new Float32Array(c.rgb.length);
+  for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) for (let k = 0; k < 3; k++) { let s = 0, n = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < c.w && Y < c.h) { s += c.rgb[(Y * c.w + X) * 3 + k]; n++; } } f[(y * c.w + x) * 3 + k] = s / n; }
+  return { w: c.w, h: c.h, f };
+}
+function sample(L, x, y, k) {
+  x -= 0.5; y -= 0.5;
+  const X = Math.floor(x), Y = Math.floor(y);
+  if (X < 0 || Y < 0 || X >= L.w - 1 || Y >= L.h - 1) return NaN;
+  const u = x - X, v = y - Y, o = (Y * L.w + X) * 3 + k, f = L.f;
+  return (f[o] * (1 - u) + f[o + 3] * u) * (1 - v) + (f[o + L.w * 3] * (1 - u) + f[o + L.w * 3 + 3] * u) * v;
+}
+
+/**
+ * How far beside a predicted edge the real one lies, in pixels. A real edge changes the same way along its length, while
+ * textures and grass do not; what lies behind it may change, so the length is judged in pieces.
+ */
+function besides(L, p, q, reach) {
+  const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
+  if (len < 12) return null;
+  const nx = -dy / len, ny = dx / len, pieces = Math.max(1, Math.min(6, Math.round(len / 24))), per = Math.max(6, Math.min(24, Math.round(len / pieces / 1.5))), score = [];
+  for (let d = -reach; d <= reach; d++) {
+    let sum = 0, seen = 0;
+    for (let s = 0; s < pieces; s++) {
+      let e = 0, bad = 0;
+      for (let k = 0; k < 3; k++) {
+        let g = 0, m = 0;
+        for (let i = 0; i < per; i++) { const t = (s + (i + 0.5) / per) / pieces, x = p[0] + dx * t + nx * d, y = p[1] + dy * t + ny * d, v = sample(L, x + nx * 1.5, y + ny * 1.5, k) - sample(L, x - nx * 1.5, y - ny * 1.5, k); if (Number.isFinite(v)) { g += v; m++; } }
+        if (m < per * 0.7) bad = 1; else e += (g / m) ** 2;
+      }
+      if (!bad) { sum += Math.min(45, Math.sqrt(e)); seen++; }
+    }
+    if (seen < pieces * 0.6) return null;
+    score.push(sum / seen);
+  }
+  const typical = [...score].sort((a, b) => a - b)[score.length >> 1];
+  let best = -1, top = 0;
+  score.forEach((v, i) => { const w = v * Math.exp(-(((i - reach) / (reach * 0.8)) ** 2)); if (w > top) { top = w; best = i; } });
+  if (best < 0 || score[best] < 8 || score[best] < typical * 1.5) return null;
+  const [a, b, c] = [score[best - 1] ?? 0, score[best], score[best + 1] ?? 0], bend = a - 2 * b + c;
+  return { d: best - reach + (bend < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / bend)) : 0), nx, ny, strong: Math.min(1, score[best] / 30) };
+}
+
+/** How much of an edge there is right where one is expected, 0 to 1. */
+function edgeAt(L, p, q) {
+  const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
+  if (len < 5) return 0;
+  const nx = -dy / len, ny = dx / len, pieces = Math.max(1, Math.min(8, Math.round(len / 20))), per = Math.max(5, Math.min(16, Math.round(len / pieces / 1.5)));
+  let top = 0;
+  for (const d of [-1, 0, 1]) {
+    let sum = 0;
+    for (let s = 0; s < pieces; s++) {
+      let e = 0;
+      for (let k = 0; k < 3; k++) { let g = 0, m = 0; for (let i = 0; i < per; i++) { const t = (s + (i + 0.5) / per) / pieces, x = p[0] + dx * t + nx * d, y = p[1] + dy * t + ny * d, v = sample(L, x + nx * 1.5, y + ny * 1.5, k) - sample(L, x - nx * 1.5, y - ny * 1.5, k); if (Number.isFinite(v)) { g += v; m++; } } if (m) e += (g / m) ** 2; }
+      sum += Math.min(1, Math.sqrt(e) / 30);
+    }
+    top = Math.max(top, (sum / pieces) * (d ? 0.85 : 1));
+  }
+  return top;
+}
+
+/** Nearest whole numbers for a rising list, at least one apart, with one entry fixed at 0. */
+function whole(d, fixed) {
+  let paths = [{ w: [], e: 0 }];
+  d.forEach((x, k) => {
+    const next = new Map();
+    for (const p of paths) for (const o of k === fixed ? [0] : [-1, 0, 1]) {
+      const w = k === fixed ? 0 : Math.round(x) + o;
+      if (k && w <= p.w[k - 1]) continue;
+      const e = p.e + Math.min(0.12, (x - w) ** 2), old = next.get(w); // a post or a slab may well sit between two blocks
+      if (!old || e < old.e) next.set(w, { w: [...p.w, w], e });
+    }
+    paths = next.size ? [...next.values()] : [{ w: [...paths[0].w, (paths[0].w[k - 1] ?? -1) + 1], e: paths[0].e + 9 }];
+  });
+  return paths.sort((a, b) => a.e - b.e)[0];
+}
+
+/**
+ * Let the picture decide the sizes. The points only have to say roughly where corners are and which of them share a line:
+ * coordinates given as equal stay equal, apart from that every one may move. look: the direction from orient().
+ * Returns the corrected points with their camera, or null when the picture does not settle it.
+ */
+export function solveSizes(points, aspect, { img, look, fov } = {}) {
+  if (points.length < 5) return null;
+  const { vals, at, n } = layout(points);
+  if (vals.filter(v => v.length > 1).length < 2) return null;
+  if (!look) { // no direction from the pixels: take the one that fits the points best
+    if (vals.some(v => v.length < 2) || points.length < 6) return null;
+    const c = solveCamera(points, aspect, { fov: fov || GAME_FOV }).cam;
+    look = { yaw: c.yaw, pitch: c.pitch, fov: c.fov, open: true };
+  }
+  const t = Math.tan(rad(look.fov) / 2), place = v => points.map((p, i) => ({ at: at[i].map((k, a) => v[n[a] + k]), seen: p.seen })), size = 3 + vals.flat().length, all = Array.from({ length: size }, (_, i) => i);
+  // Pixels say nothing about scale. Short lengths do: nobody misjudges a door of two blocks, but everybody misjudges a wall of twelve.
+  const steps = vals.flatMap((l, a) => l.slice(1).map((x, k) => { const g = x - l[k]; return [n[a] + k, g, g <= 2 ? 0.004 : g <= 4 ? 0.0012 : 0.0003]; }));
+  const hold = v => steps.map(([k, g, f]) => (f * (v[k + 1] - v[k] - g)) / g), camera = (v, yaw) => ({ eye: v.slice(0, 3), yaw, pitch: look.pitch, fov: look.fov });
+  const off = (v, yaw, weight) => {
+    const { back, right, up } = axes(rad(yaw), rad(look.pitch)), out = [];
+    points.forEach((p, i) => {
+      const a = v[n[0] + at[i][0]] - v[0], b = v[n[1] + at[i][1]] - v[1], c = v[n[2] + at[i][2]] - v[2], z = -(a * back[0] + b * back[1] + c * back[2]);
+      if (z < 0.2) { out.push(3 + (0.2 - z), 3); return; }
+      const x = (a * right[0] + c * right[2]) / z / t / 2 - (p.seen[0] - 0.5) * aspect, y = -(a * up[0] + b * up[1] + c * up[2]) / z / t / 2 - (p.seen[1] - 0.5), far = Math.hypot(x, y), soft = weight / Math.sqrt(1 + (far / 0.03) ** 2);
+      out.push(x * soft, y * soft);
+    });
+    return out;
+  };
+  // Which of the four sides is the front? The one with which the points make sense.
+  const base = [n[0], n[1], n[2]].map((k, a) => [k, vals[a][0]]), pin = v => base.map(([k, x]) => (v[k] - x) * 0.05);
+  const c0 = vals.map(l => (l[0] + l.at(-1)) / 2), wide = Math.max(4, ...vals.map(l => l.at(-1) - l[0])), sides = [];
+  for (const turn of look.open ? [0] : [0, 90, 180, 270]) {
+    const yaw = look.yaw + turn, { back } = axes(rad(yaw), rad(look.pitch));
+    let r = null;
+    for (const far of [1.6, 4]) { const start = [...c0.map((v, i) => v + back[i] * wide * far), ...vals.flat()], q = descend(descend(start, v => off(v, yaw, 1), [0, 1, 2], 20).v, v => [...off(v, yaw, 1), ...hold(v), ...pin(v)], all, 50); if (!r || q.e < r.e) r = q; }
+    sides.push({ ...r, yaw });
+  }
+  sides.sort((a, b) => a.e - b.e);
+  let { v, yaw } = sides[0], edges = 0;
+  const missed = Math.sqrt(sum2(off(v, yaw, 1)) / points.length);
+  if (img && missed < 0.05) {
+    const L = layers(img), pairs = edgesOf(at), px = (cam, p) => { const [x, y, z] = project(cam, p, aspect); return z > 0.3 ? [x * L.w, y * L.h] : null; };
+    for (const reach of [0.024, 0.018, 0.012, 0.008, 0.005]) {
+      const cam = camera(v, yaw), pts = place(v).map(p => p.at), found = [];
+      for (const [i, j] of pairs) {
+        const lerp = m => pts[i].map((x, a) => x + (pts[j][a] - x) * m), p = px(cam, lerp(0.05)), q = px(cam, lerp(0.95)), hit = p && q && besides(L, p, q, Math.max(4, Math.round(reach * L.h)));
+        if (hit) { const s = px(cam, lerp(0.5)); found.push({ i, j, x: s[0] + hit.nx * hit.d, y: s[1] + hit.ny * hit.d, nx: hit.nx, ny: hit.ny, w: hit.strong * Math.min(1, 0.4 + Math.hypot(q[0] - p[0], q[1] - p[1]) / 120) }); }
+      }
+      if (found.length < 4) break;
+      const beside = w => { const k = camera(w, yaw), q = place(w).map(p => p.at); return found.map(f => { const s = px(k, q[f.i].map((x, a) => (x + q[f.j][a]) / 2)), e = s ? ((s[0] - f.x) * f.nx + (s[1] - f.y) * f.ny) / L.h : 1; return (f.w * e) / Math.sqrt(1 + (e / 0.004) ** 2); }); };
+      const r = descend(v, w => [...beside(w), ...off(w, yaw, 0.1), ...hold(w), ...pin(w)], all, 40);
+      if (!r.v.every(Number.isFinite)) break;
+      v = r.v; edges = found.length;
+    }
+  }
+  const eye = v.slice(0, 3), solved = vals.map((l, a) => l.map((_, k) => v[n[a] + k])), anchor = vals.map((l, a) => { if (a === 1) return 0; const uses = l.map((_, k) => at.filter(q => q[a] === k).length); return uses.indexOf(Math.max(...uses)); });
+  // Seen from the eye, a building twice as large and twice as far looks the same. The block grid on its walls tells which
+  // one it is, together with corners having to sit on whole blocks.
+  const scales = Array.from({ length: 210 }, (_, i) => 0.6 * Math.exp((i * Math.log(1.7 / 0.6)) / 209)), walls = [];
+  if (img) {
+    const cam = camera(v, yaw);
+    for (const a of [2, 0]) solved[a].forEach((value, k) => {
+      const on = at.filter(q => q[a] === k); if (on.length < 3) return;
+      const b = 2 - a, p = on.map(q => solved[b][q[b]]), q = on.map(r => solved[1][r[1]]), across = [Math.min(...p), Math.max(...p)], up = [Math.min(...q), Math.max(...q)];
+      if (across[1] - across[0] >= 2.5 && up[1] - up[0] >= 1.8) walls.push({ a, k, across, up, area: (across[1] - across[0]) * (up[1] - up[0]) });
+    });
+    walls.sort((x, y) => y.area - x.area).splice(5);
+    for (const w of walls) w.grid = grids(flatten(img, cam, 'xyz'[w.a], solved[w.a][w.k], w.across, w.up, 18), scales.map(x => 1 / x));
+  }
+  const tries = scales.map((s, i) => {
+    const w = solved.map((l, a) => whole(l.map(x => s * (x - l[anchor[a]])), anchor[a]));
+    return { s, i, w: w.map(x => x.w), fit: w.reduce((a, x) => a + x.e, 0) / 0.1, grid: walls.reduce((a, x) => a + x.grid[0][i].clear + x.grid[1][i].clear, 0) * 3, prior: (Math.log(s) / 0.35) ** 2 / 2 };
+  });
+  for (const t of tries) t.e = t.fit - t.grid + t.prior;
+  tries.sort((a, b) => a.e - b.e);
+  const { s, w } = tries[0], origin = vals.map((l, a) => Math.round(l[anchor[a]])), sizes = w.map((l, a) => l.map(x => x + origin[a]));
+  let cam = camera(eye.map((e, a) => origin[a] + s * (e - solved[a][anchor[a]])), yaw);
+  const exact = solved.map((l, a) => l.map(x => origin[a] + s * (x - l[anchor[a]])));
+  if (img && walls.length) {
+    const L = layers(img), px = (c, p) => { const [x, y, z] = project(c, p, aspect); return z > 0.3 ? [x * L.w, y * L.h] : null; }, pairs = edgesOf(at);
+    /** Move the eye until the block grid of these walls lies on the lines in the picture. */
+    const align = list => {
+      for (const part of [0.4, 0.25, 0.15]) {
+        const seen = [];
+        for (const g of list) {
+          const b = 2 - g.a, value = sizes[g.a][g.k], put = (p, q) => { const r = [0, 0, 0]; r[g.a] = value; r[b] = p; r[1] = q; return r; };
+          const span = [[b, g.across], [1, g.up]].map(([ax, r]) => r.map(x => origin[ax] + s * (x - solved[ax][anchor[ax]]))), [p0, p1] = span[0].map(Math.round), [q0, q1] = span[1].map(Math.round);
+          const look2 = (from, to) => { const p = px(cam, from), q = px(cam, to); if (!p || !q) return; const block = Math.hypot(...px(cam, from).map((x, i) => x - px(cam, from.map((y, n) => y + Math.sign(to[n] - y)))[i])), hit = besides(L, p, q, Math.max(3, Math.round(block * part))); if (hit) { const mid = from.map((x, i) => (x + to[i]) / 2), m = px(cam, mid); seen.push({ mid, x: m[0] + hit.nx * hit.d, y: m[1] + hit.ny * hit.d, nx: hit.nx, ny: hit.ny, w: hit.strong }); } };
+          for (let p = p0; p <= p1; p++) for (let q = q0; q < q1; q += 3) look2(put(p, q), put(p, Math.min(q1, q + 3)));
+          for (let q = q0; q <= q1; q++) for (let p = p0; p < p1; p += 4) look2(put(p, q), put(Math.min(p1, p + 4), q));
+        }
+        if (seen.length < 8) return;
+        const gap = e => { const c = { ...cam, eye: e }; return seen.map(o => { const p = px(c, o.mid), d = p ? ((p[0] - o.x) * o.nx + (p[1] - o.y) * o.ny) / L.h : 1; return (o.w * d) / Math.sqrt(1 + (d / 0.003) ** 2); }); };
+        const eye = descend(cam.eye, gap, [0, 1, 2], 30).v;
+        if (!eye.every((x, i) => Math.abs(x - cam.eye[i]) < 1.5)) return; // ran away: keep what we had
+        cam = { ...cam, eye };
+      }
+    };
+    walls.forEach(g => { const n = tries[0].i; g.clear = g.grid[0][n].clear + g.grid[1][n].clear; });
+    walls.sort((x, y) => y.clear * Math.sqrt(y.area) - x.clear * Math.sqrt(x.area));
+    align(walls.slice(0, 1));
+    // The grid is known now, so every corner can only be in a few places. Take the ones where the picture has its edges.
+    const cost = (list, lines) => {
+      let e = 0;
+      for (const i of list) {
+        const P = at[i].map((k, a) => sizes[a][k]), c = px(cam, P); if (!c) { e += 9; continue; }
+        const d = Math.hypot(c[0] - points[i].seen[0] * L.w, c[1] - points[i].seen[1] * L.h) / L.h;
+        e += Math.min(7, (d / 0.013) ** 2 / 2);
+        for (let a = 0; a < 3; a++) { let top = 0; for (const o of [1.3, -1.3]) { const q = px(cam, P.map((x, n) => (n === a ? x + o : x))); if (q) top = Math.max(top, edgeAt(L, c, q)); } e -= top * 1.6; }
+      }
+      for (const [i, j] of lines) { const p = px(cam, at[i].map((k, a) => sizes[a][k])), q = px(cam, at[j].map((k, a) => sizes[a][k])); if (p && q) e -= edgeAt(L, p, q) * 2.5; }
+      return e;
+    };
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      sizes.forEach((l, a) => l.forEach((now, k) => {
+        const list = at.map((q, i) => (q[a] === k ? i : -1)).filter(i => i >= 0), lines = pairs.filter(([i, j]) => list.includes(i) || list.includes(j));
+        let best = now, low = Infinity;
+        for (let c = -2; c <= 2; c += 0.5) {
+          const x = Math.round(now * 2) / 2 + c;
+          if ((k && x <= l[k - 1]) || (k + 1 < l.length && x >= l[k + 1])) continue;
+          l[k] = x; const e = cost(list, lines) + (x % 1 ? 1.2 : 0) + (x === now ? -0.2 : 0);
+          if (e < low) { low = e; best = x; }
+        }
+        l[k] = best; if (best !== now) moved = true;
+      }));
+      align(walls.filter(g => Number.isInteger(sizes[g.a][g.k])).slice(0, 4));
+      if (!moved) break;
+    }
+  }
+  const out = points.map((p, i) => ({ at: at[i].map((k, a) => sizes[a][k]), seen: p.seen })), gaps = out.map(p => { const q = project(cam, p.at, aspect); return Math.hypot((q[0] - p.seen[0]) * aspect, q[1] - p.seen[1]); });
+  return { cam, points: out, off: gaps, error: Math.sqrt(sum2(gaps) / gaps.length), missed, edges, scale: s, tries: tries.slice(0, 3), exact, changes: vals.map((l, a) => l.map((x, k) => [x, sizes[a][k]])) };
+}

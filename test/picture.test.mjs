@@ -5,7 +5,8 @@ import { initCatalog } from '../src/blocks.js';
 import { initItems } from '../src/items.js';
 import { compile } from '../src/build.js';
 import { render } from '../src/render.js';
-import { decode, crop, ruled, project, solveCamera, betterProportions, locate, sideBySide, outlined } from '../src/picture.js';
+import { decode, crop, ruled, subject, sideBySide, outlined } from '../src/picture.js';
+import { orient, project, solveCamera, solveSizes, locate } from '../src/camera.js';
 import jpeg from 'jpeg-js';
 import { findSlots, slotSheets } from '../src/slots.js';
 const data = f => JSON.parse(fs.readFileSync(new URL(`../data/${f}.json`, import.meta.url)));
@@ -24,11 +25,19 @@ test('the camera is found from a handful of points, even when they are pointed a
     assert.ok(Date.now() - t < 1500, 'fast enough to call often');
   }
 });
-test('wrong proportions are noticed and named', () => {
-  const cam = { eye: [14, 5, 24], yaw: 28, pitch: 4, fov: 70 }, aspect = 1.6, pts = corners.map(at => ({ at: [at[0] * 0.8, at[1], at[2]], seen: project(cam, at, aspect).slice(0, 2) })), r = solveCamera(pts, aspect), hint = betterProportions(pts, aspect, r);
-  assert.ok(r.error > 0.004, `error ${r.error}`);
-  assert.equal(hint[0]?.axis, 'x');
-  near(hint[0].scale, 1.25, 0.1, 'scale');
+test('the direction of the camera follows from the pixels alone', () => {
+  for (const cam of [{ eye: [17, 4.6, 27], yaw: 27, pitch: -3, fov: 70 }, { eye: [-18, 12, 20], yaw: -40, pitch: 18, fov: 85 }]) {
+    const look = orient(decode(render(build, { camera: cam, width: 1280, height: 720 })));
+    near((((look.yaw - cam.yaw) % 90) + 135) % 90 - 45, 0, 0.6, 'yaw'); near(look.pitch, cam.pitch, 0.5, 'pitch'); near(look.fov, cam.fov, 2, 'field of view');
+  }
+});
+test('guesses a quarter off, pointed at loosely, turn into the true sizes', () => {
+  const { spec, camera } = JSON.parse(fs.readFileSync(new URL('./pictures/modern.json', import.meta.url))), aspect = 16 / 9, img = decode(render(compile(spec), { camera, width: 1280, height: 720 })), look = orient(img), n = noise(0.007);
+  const real = [[-7, 1, 5], [8, 1, 5], [-7, 1, -5], [-7, 6, 5], [8, 6, 5], [-7, 6, -5], [-4, 10, 4], [9, 10, 4], [-4, 10, -6], [-4, 11, 4], [9, 11, 4], [-4, 11, -6]];
+  const wrong = { x: { [-7]: -7, [-4]: -5, 8: 4, 9: 5 }, y: { 1: 1, 6: 5, 10: 8, 11: 9 }, z: { [-6]: -3, [-5]: -2, 4: 4, 5: 5 } };
+  const r = solveSizes(real.map(p => { const [u, v] = project(camera, p, aspect); return { at: [wrong.x[p[0]], wrong.y[p[1]], wrong.z[p[2]]], seen: [u + n() / aspect, v + n()] }; }), aspect, { img, look });
+  const size = (l, a) => l.map(p => p[a] - l[0][a]);
+  for (const a of [0, 1, 2]) assert.deepEqual(size(r.points.map(p => p.at), a), size(real, a), `axis ${'xyz'[a]}`);
 });
 test('a spot in the picture becomes a place on a wall', () => {
   const cam = { eye: [14, 3.6, 24], yaw: 28, pitch: 2, fov: 70 }, at = [1.5, 3, 5], [u, v] = project(cam, at, 1.5);

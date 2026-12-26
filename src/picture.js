@@ -1,5 +1,4 @@
-// Working from a picture: reading it, finding where it was taken from, turning spots in it into block positions,
-// and laying a build over it.
+// Pictures: reading them, cutting pieces out, drawing a ruler on them, and laying a build over them.
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
 import { render, encodePng } from './render.js';
@@ -43,6 +42,7 @@ export function label(img, x, y, text, s = 3) {
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) dot(img, x + i, y + j, [20, 24, 20], 0.86);
   let px = 1;
   for (const c of text) {
+    if (c === '-') { for (let j = 0; j < s; j++) for (let i = 0; i < 3 * s; i++) dot(img, x + px * s + i, y + 3 * s + j, [255, 255, 255]); px += 4; continue; }
     if (c === '.') { for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) dot(img, x + px * s + i, y + 5 * s + j, [255, 255, 255]); px += 2; continue; }
     [...DIGITS[+c]].forEach((b, n) => { if (b === '1') for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) dot(img, x + (px + (n % 3)) * s + i, y + (1 + Math.floor(n / 3)) * s + j, [255, 255, 255]); });
     px += 4;
@@ -61,97 +61,35 @@ export function ruled(img, box = [0, 0, 1, 1]) {
   return encodePng(out.rgb, out.w, out.h);
 }
 
-// Camera ----------------------------------------------------------------------
-// A camera is { eye, yaw, pitch, fov }: yaw 0 looks at the south front, 90 at the east side; pitch is how far it looks down.
-const rad = a => (a * Math.PI) / 180;
-function axes(yaw, pitch) {
-  const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
-  return { back: [sy * cp, sp, cy * cp], right: [cy, 0, -sy], up: [-sy * sp, cp, -cy * sp] };
-}
-/** Where a point in space lands in the picture, as fractions, and how far away it is. */
-export function project(cam, p, aspect) {
-  const { back, right, up } = axes(rad(cam.yaw), rad(cam.pitch)), d = p.map((v, i) => v - cam.eye[i]), t = Math.tan(rad(cam.fov) / 2);
-  const z = -(d[0] * back[0] + d[1] * back[1] + d[2] * back[2]), x = d[0] * right[0] + d[2] * right[2], y = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
-  return [0.5 + x / z / t / aspect / 2, 0.5 - y / z / t / 2, z];
-}
-
-const GAME_FOV = 70;
-/** Residuals of a guess: how far each point lands from where it was seen, in picture heights. */
-function miss(v, points, aspect, prior) {
-  const [ex, ey, ez, yaw, pitch, lt] = v, { back, right, up } = axes(yaw, pitch), t = Math.exp(lt), out = [];
-  for (const { at, seen } of points) {
-    const a = at[0] - ex, b = at[1] - ey, c = at[2] - ez, z = -(a * back[0] + b * back[1] + c * back[2]);
-    if (z < 0.2) { out.push(3 + (0.2 - z), 3); continue; }
-    out.push((a * right[0] + c * right[2]) / z / t / 2 - (seen[0] - 0.5) * aspect, -(a * up[0] + b * up[1] + c * up[2]) / z / t / 2 - (seen[1] - 0.5));
+/** A guess at where the building stands: the largest patch that is neither sky nor grass. Falls back to the middle. */
+export function subject(img) {
+  const W = 48, H = Math.max(12, Math.round((W * img.h) / img.w)), small = crop(img, [0, 0, 1, 1], W * 4, 4000), on = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let n = 0;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const o = (Math.min(small.h - 1, y * 4 + j) * small.w + x * 4 + i) * 3, [r, g, b] = [small.rgb[o], small.rgb[o + 1], small.rgb[o + 2]]; if (!(g > r * 1.08 && g > b * 1.12) && !(b > r + 10 && b >= g && b > 120) && !(Math.min(r, g, b) > 225)) n++; }
+    on[y * W + x] = n >= 7 ? 1 : 0;
   }
-  out.push(prior * (lt - Math.log(Math.tan(rad(GAME_FOV) / 2))), 0.3 * Math.max(0, Math.abs(pitch) - 1.45));
-  return out;
-}
-const sum2 = r => r.reduce((a, x) => a + x * x, 0);
-
-/** Levenberg-Marquardt on the six numbers of a camera; the last one stays put when the field of view is known. */
-function refine(v, points, aspect, prior, free, rounds) {
-  let r = miss(v, points, aspect, prior), e = sum2(r), damp = 1e-2;
-  for (let it = 0; it < rounds; it++) {
-    const J = [];
-    for (let k = 0; k < free; k++) { const h = k < 3 ? 1e-3 : 1e-5, w = [...v]; w[k] += h; J.push(miss(w, points, aspect, prior).map((x, i) => (x - r[i]) / h)); }
-    const A = J.map((a, i) => J.map((b, j) => a.reduce((s, x, n) => s + x * b[n], 0) * (i === j ? 1 + damp : 1) + (i === j ? 1e-12 : 0))), g = J.map(a => -a.reduce((s, x, n) => s + x * r[n], 0));
-    // Solve A d = g by elimination.
-    for (let i = 0; i < free; i++) { let p = i; for (let j = i + 1; j < free; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j; [A[i], A[p]] = [A[p], A[i]]; [g[i], g[p]] = [g[p], g[i]]; for (let j = i + 1; j < free; j++) { const m = A[j][i] / A[i][i]; for (let k = i; k < free; k++) A[j][k] -= m * A[i][k]; g[j] -= m * g[i]; } }
-    const d = Array(free).fill(0);
-    for (let i = free - 1; i >= 0; i--) d[i] = (g[i] - A[i].slice(i + 1).reduce((s, x, n) => s + x * d[i + 1 + n], 0)) / A[i][i];
-    if (d.some(x => !Number.isFinite(x))) break;
-    const w = v.map((x, i) => x + (d[i] || 0)), q = miss(w, points, aspect, prior), n = sum2(q);
-    if (n < e) { const gain = e - n; v = w; r = q; e = n; damp = Math.max(1e-7, damp / 4); if (gain < 1e-12) break; } else { damp *= 6; if (damp > 1e8) break; }
-  }
-  return { v, e };
-}
-
-const spread = points => { const c = [0, 1, 2].map(i => points.reduce((a, p) => a + p.at[i], 0) / points.length); return { c, size: Math.max(2, ...points.map(p => Math.hypot(...p.at.map((v, i) => v - c[i])))) }; };
-const finish = ({ v, e }, points, aspect) => {
-  const cam = { eye: v.slice(0, 3), yaw: ((v[3] * 180) / Math.PI % 360 + 540) % 360 - 180, pitch: (v[4] * 180) / Math.PI, fov: (Math.atan(Math.exp(v[5])) * 360) / Math.PI };
-  const off = points.map(p => { const [x, y, z] = project(cam, p.at, aspect); return z > 0 ? Math.hypot((x - p.seen[0]) * aspect, y - p.seen[1]) : 9; });
-  return { cam, off, error: Math.sqrt(off.reduce((a, x) => a + x * x, 0) / off.length), e };
-};
-
-/**
- * Find the camera from points whose place in space and in the picture are both known.
- * Needs four points that are not all on one wall. error is the average miss as a fraction of the picture height.
- */
-export function solveCamera(points, aspect, { fov } = {}) {
-  if (points.length < 4) throw new Error('Give at least 4 points, better 6 to 10, on two sides of the building and at different heights.');
-  const { c, size } = spread(points), free = fov || points.length < 5 ? 5 : 6, prior = free === 6 ? 0.008 : 0;
   let best = null;
-  const lt = Math.log(Math.tan(rad(fov || GAME_FOV) / 2)), starts = [];
-  for (let yaw = 0; yaw < 360; yaw += 30) for (const pitch of [3, 22, 45]) for (const far of [2, 4.5]) { const { back } = axes(rad(yaw), rad(pitch)); starts.push([...c.map((v, i) => v + back[i] * size * far), rad(yaw), rad(pitch), lt]); }
-  // A few quick steps for every start, then full care for the best ones.
-  const quick = starts.map(v => refine(v, points, aspect, prior, free, 8)).sort((a, b) => a.e - b.e).slice(0, 6);
-  for (const q of quick) { const r = refine(q.v, points, aspect, prior, free, 60); if (!best || r.e < best.e) best = r; }
-  return finish(best, points, aspect);
-}
-
-/** Would other proportions explain the picture better? Tries each direction on its own. */
-export function betterProportions(points, aspect, found, opts) {
-  const { c } = spread(points), names = ['east to west', 'in height', 'north to south'], out = [];
-  for (let a = 0; a < 3; a++) {
-    if (Math.max(...points.map(p => p.at[a])) - Math.min(...points.map(p => p.at[a])) < 2) continue;
-    let best = null;
-    for (const s of [0.7, 0.78, 0.85, 0.92, 1.08, 1.16, 1.26, 1.4]) {
-      const r = solveCamera(points.map(p => ({ ...p, at: p.at.map((v, i) => (i === a ? c[a] + (v - c[a]) * s : v)) })), aspect, opts);
-      if (!best || r.error < best.error) best = { s, error: r.error };
-    }
-    if (best.error < found.error * 0.6 && found.error - best.error > 0.002) out.push({ axis: 'xyz'[a], name: names[a], scale: best.s, error: best.error });
+  const seen = new Uint8Array(W * H);
+  for (let s = 0; s < W * H; s++) if (on[s] && !seen[s]) {
+    const q = [s], box = [W, H, 0, 0]; let n = 0; seen[s] = 1;
+    while (q.length) { const o = q.pop(), x = o % W, y = (o - x) / W; n++; box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x + 1); box[3] = Math.max(box[3], y + 1); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + i, Y = y + j, p = Y * W + X; if (X >= 0 && Y >= 0 && X < W && Y < H && on[p] && !seen[p]) { seen[p] = 1; q.push(p); } } }
+    if (!best || n > best.n) best = { n, box };
   }
-  return out.sort((x, y) => x.error - y.error);
+  if (!best || best.n < W * H * 0.015) return [0.2, 0.15, 0.8, 0.85];
+  const [l, t, r, b] = best.box, m = 1.5;
+  return [Math.max(0, (l - m) / W), Math.max(0, (t - m) / H), Math.min(1, (r + m) / W), Math.min(1, (b + m) / H)];
 }
 
-/** The spot in space behind a spot in the picture, on a plane such as { z: 5 } or { y: 1 }. */
-export function locate(cam, [u, v], plane, aspect) {
-  const a = 'xyz'.split('').findIndex(k => typeof plane[k] === 'number');
-  if (a < 0) throw new Error('Say which plane the spot is on: x, y or z.');
-  const { back, right, up } = axes(rad(cam.yaw), rad(cam.pitch)), t = Math.tan(rad(cam.fov) / 2), sx = (u - 0.5) * 2 * t * aspect, sy = (0.5 - v) * 2 * t;
-  const d = [0, 1, 2].map(i => right[i] * sx + up[i] * sy - back[i]), n = (plane['xyz'[a]] - cam.eye[a]) / d[a];
-  return n > 0 && Number.isFinite(n) ? cam.eye.map((e, i) => (i === a ? plane['xyz'[a]] : e + d[i] * n)) : null;
+/** A flattened wall as a picture with the block grid on it. Every cell is one block, numbered with its position. */
+export function gridded({ w, h, f, per }, [p0], [, q1]) {
+  const S = Math.max(1, Math.round(44 / per)), W = w * S, H = h * S, out = { w: W, h: H, rgb: new Uint8Array(W * H * 3) }, unit = per * S;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let k = 0; k < 3; k++) { const v = f[(Math.floor(y / S) * w + Math.floor(x / S)) * 3 + k]; out.rgb[(y * W + x) * 3 + k] = Number.isFinite(v) ? v : 30; }
+  for (let i = 0; i * unit <= W; i++) for (let y = 0; y < H; y++) { dot(out, i * unit, y, [255, 255, 255], 0.55); dot(out, i * unit + 1, y, [0, 0, 0], 0.45); }
+  for (let j = 0; j * unit <= H; j++) for (let x = 0; x < W; x++) { dot(out, x, j * unit, [255, 255, 255], 0.55); dot(out, x, j * unit + 1, [0, 0, 0], 0.45); }
+  for (let i = 0; i * unit < W; i++) for (const y of [2, H - 16]) label(out, (i + 0.5) * unit - 8, y, String(p0 + i), 2);
+  for (let j = 0; j * unit < H; j++) for (const x of [2, W - 24]) label(out, x, (j + 0.5) * unit - 7, String(q1 - 1 - j), 2);
+  return encodePng(out.rgb, W, H);
 }
 
 // Laying a build over the picture -------------------------------------------------

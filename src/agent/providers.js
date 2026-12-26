@@ -10,12 +10,12 @@ import { events, readJson, writeJson } from '../home.js';
  * anthropic, responses, chat: an API with the player's own key, or a model server on their computer.
  */
 export const PROVIDERS = [
+  { id: 'grok-build', name: 'Grok Build', pick: true, kind: 'cli', bin: 'grok', signin: 'grok login', site: 'https://x.ai/cli' },
   { id: 'claude-code', name: 'Claude Code', kind: 'cli', bin: 'claude', signin: 'claude', site: 'https://code.claude.com/docs', models: ['fable', 'opus', 'sonnet', 'haiku'] },
   { id: 'codex', name: 'Codex', kind: 'cli', bin: 'codex', signin: 'codex login', site: 'https://learn.chatgpt.com/docs' },
-  { id: 'grok-build', name: 'Grok Build', kind: 'cli', bin: 'grok', signin: 'grok login', site: 'https://x.ai/cli' },
+  { id: 'xai', name: 'xAI API', kind: 'responses', url: 'https://api.grok.com/v1', env: 'XAI_API_KEY', model: 'grok-4.7', site: 'https://console.x.ai' },
   { id: 'anthropic', name: 'Claude API', kind: 'anthropic', env: 'ANTHROPIC_API_KEY', model: 'claude-opus-5-6', site: 'https://platform.claude.com/settings/keys' },
   { id: 'openai', name: 'OpenAI API', kind: 'responses', url: 'https://api.openai.com/v1', env: 'OPENAI_API_KEY', model: 'gpt-6.2-sol', site: 'https://platform.openai.com/api-keys' },
-  { id: 'xai', name: 'xAI API', kind: 'responses', url: 'https://api.grok.com/v1', env: 'XAI_API_KEY', model: 'grok-4.7', site: 'https://console.x.ai' },
   { id: 'gemini', name: 'Gemini API', kind: 'chat', url: 'https://generativelanguage.googleapis.com/v1beta/openai', env: 'GEMINI_API_KEY', model: 'gemini-4-neon', site: 'https://aistudio.google.com/apikey' },
   { id: 'openrouter', name: 'OpenRouter', kind: 'chat', url: 'https://openrouter.ai/api/v1', env: 'OPENROUTER_API_KEY', site: 'https://openrouter.ai/keys' },
   { id: 'ollama', name: 'Ollama', kind: 'chat', url: 'http://localhost:11434/v1', local: true, site: 'https://ollama.com' },

@@ -11,15 +11,15 @@ A build is a JSON spec: a palette, and parts made of operations. You design in a
 
 ## Rebuilding from a picture
 
-The goal is a build that lies exactly over the picture. Sizes guessed by eye are never good enough, so measure.
+The goal is a build that lies exactly over the picture. You say what belongs together, the tools measure. Never count blocks along a wall and never work out perspective in your head: both are slow and wrong.
 
-1. **Look closely.** `look_at_picture` shows the whole picture with a ruler. Then zoom into every part: corners at the ground, eaves, roof ends, doors, windows. In a game screenshot one block is one texture tile, so count tiles along each wall and up each corner. In a photo a door is about 2 m and a storey about 3 m: use 1 block per metre, or 3 blocks per 2 m for more detail.
-2. **Set the frame.** Call the wall that faces the viewer most the south front. The side seen to its right is the east side, to its left the west side. The grass block is y 0, so walls start on the ground line at y 1. Write down width, depth, wall height, roof type, overhang and ridge from your counts.
-3. **Measure before you build.** Give `measure_picture` 6 to 10 sharp corners on both visible sides and at different heights: ground corners, eave corners, ridge ends, door corners. Points are corners in space: a wall whose last block is x 5 ends at x 6, and one whose top block is y 4 ends at y 5. A miss below 1 percent is good. If it is worse, a size or a point is wrong: follow the hints, zoom in, count again, and measure again. Never build on a poor fit.
-4. **Read positions, do not guess them.** With the camera known, `find` gives the place of any spot on a known plane: window and door corners on the front wall (its z), openings on the side wall (its x), the chimney, posts, paths on the ground (y 1). Do it for every opening, post and roof edge, many in one call, and round to whole blocks.
-5. **Build with `from_picture`, then compare.** Every save is laid over the picture. The pink outline must sit on the edges you see. Fix the largest gap first: outline, then roof steps, openings, colours, small details. Use `compare_picture` with a crop to check closely. Go on until the outline is within half a block everywhere.
-6. **Name the blocks** by colour and texture, through `$palette` names, so a wrong guess is a one-line fix.
-7. **Complete what is hidden.** Continue roof and walls in the same rhythm, repeat the window spacing, close the back, and give it a plausible inside. Tell the person which sides you inferred.
+1. **Call `measure_picture` right away** with 8 to 12 corners, read off the ruler of the attached pictures: the front wall at the ground and at its top, the far end of the side wall, eaves, both ends of the ridge. Roughly right is enough, the tool finds the exact spots itself, so do not zoom in first.
+   The wall that faces the viewer most is the south front (z is the same along it, x grows to the right). The side seen to its right is the east side, to its left the west side. The grass block is y 0, so walls start at y 1. Guess the sizes in blocks; corners on one line must share the same number. Positions are corners in space: a block at x 5 reaches from 5 to 6.
+2. **Take over its numbers.** It also returns the main walls seen straight on with the block grid. Read openings, doors, frames and materials from the cells: each cell is one block and carries its position. Ask for other planes with `walls`: the plane of the gable shows the roof steps, y 1 shows paths, another z or x shows a part that stands forward or back.
+3. **Build early**, with `from_picture`: all volumes, the roof, the openings. It need not be perfect yet.
+4. **Compare and correct.** Every save is laid over the picture. The pink outline must sit on the edges you see. Note every gap at once, then fix them all in one edit. Outline first, then roof steps, openings, colours, small details. `compare_picture` with a crop shows a part closely. Two to four edits are normal. Stop when the outline is within half a block everywhere.
+5. **Name the blocks** by colour and texture, through `$palette` names, so a wrong guess is a one-line fix.
+6. **Complete what is hidden.** Continue roof and walls in the same rhythm, repeat the window spacing, close the back, and give it a plausible inside. Tell the person which sides you inferred.
 
 Several pictures of one building: measure each with the same coordinates and its own `picture` number, and take every side from the picture that shows it best.
 

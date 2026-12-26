@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HOME, events, readJson, writeJson } from '../home.js';
 import { session } from '../tools.js';
+import { decode, ruled, subject } from '../picture.js';
+import { findSlots, slotSheets } from '../slots.js';
 import * as store from '../store.js';
 import { provider, settings, modelOf, check } from './providers.js';
 import { SYSTEM, request } from './prompt.js';
@@ -42,6 +44,22 @@ export async function start({ text, images = [], build = null }) {
   return job;
 }
 
+/** Prepare pictures so that a model can point at things precisely: buildings with a ruler, inventories slot by slot. */
+function prepare(images) {
+  const shown = [], notes = [], png = b => ({ type: 'image/png', data: b.toString('base64') });
+  images.forEach((i, n) => {
+    const name = `picture ${n + 1}`;
+    try {
+      const img = decode(Buffer.from(i.data, 'base64')), slots = findSlots(img);
+      if (slots) { const sheets = slotSheets(img, slots); shown.push(i, ...sheets.map(png)); notes.push(`${name}, an inventory with ${slots.length} slots, then its ${slots.filter(s => s.full).length} occupied slots enlarged and numbered. The amount stands in the lower right corner of a slot; without one it holds 1`); return; }
+      const box = subject(img), close = (box[2] - box[0]) * (box[3] - box[1]) < 0.7;
+      shown.push(png(ruled(img)), ...(close ? [png(ruled(img, box))] : []));
+      notes.push(`${name} with a ruler in fractions of the whole picture${close ? `, then the same picture zoomed in to [${box.map(v => v.toFixed(2)).join(', ')}], with the ruler still counting the whole picture` : ''}`);
+    } catch { shown.push(i); notes.push(`${name} as it is`); }
+  });
+  return { shown, notes };
+}
+
 async function work(p, { text, images, build, chat, mine }, abort) {
   const j = job, versions = new Map(store.list().map(b => [b.id, b.version])), limit = setTimeout(() => abort.abort(), LIMIT);
   // Tools read the pictures from files, wherever they run.
@@ -58,11 +76,12 @@ async function work(p, { text, images, build, chat, mine }, abort) {
     else if (e.type === 'note') j.steps.push({ kind: 'note', code: e.code });
     tell();
   };
+  const ready = prepare(images);
   // The viewer follows a new build as soon as its first version is saved.
   const follow = e => { if (e.type === 'build' && (e.id === build || !versions.has(e.id))) { j.saved = e.id; tell(true); } };
   events.on('event', follow);
   try {
-    await (p.kind === 'cli' ? CLI[p.id] : API[p.kind])({ p, system: SYSTEM, prompt: request(text, { build, chat, pictures: images.length }), images, on, signal: abort.signal });
+    await (p.kind === 'cli' ? CLI[p.id] : API[p.kind])({ p, system: SYSTEM, prompt: request(text, { build, chat, pictures: ready.notes }), images: ready.shown, on, signal: abort.signal });
     j.state = 'done';
   } catch (e) {
     j.state = e.code === 'stopped' || abort.signal.aborted ? 'stopped' : 'failed';

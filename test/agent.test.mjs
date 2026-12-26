@@ -66,8 +66,8 @@ test('Claude API through the official SDK', async () => {
   assert.deepEqual([a.model, a.stream, a.fallbacks, a.output_config.effort, 'thinking' in a, 'temperature' in a], ['claude-opus-5-6', true, 'default', 'medium', false, false]);
   assert.match(s.got[0].headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
   assert.ok(a.tools.length >= 13 && a.tools.every(t => t.eager_input_streaming && t.input_schema.type === 'object'));
-  assert.equal(a.messages[0].content[0].source.data, pixel, 'the picture goes along');
-  assert.match(a.messages[0].content[1].text, /Mode: creative/);
+  assert.equal(a.messages[0].content[0].source.media_type, 'image/png', 'the picture goes along');
+  assert.match(a.messages[0].content.at(-1).text, /Mode: creative[\s\S]*picture 1 with a ruler/);
   assert.equal(b.messages.length, 3);
   const result = b.messages[2].content[0];
   assert.equal(result.tool_use_id, 't1');

@@ -13,7 +13,8 @@ import { catalog, suggest } from './blocks.js';
 import { render, VIEWS } from './render.js';
 import { exportBuild, installToWorld, FORMATS } from './export.js';
 import { findSlots, slotSheets } from './slots.js';
-import { decode, ruled, solveCamera, betterProportions, project, locate, sideBySide, outlined } from './picture.js';
+import { decode, ruled, sideBySide, outlined, gridded } from './picture.js';
+import { solveCamera, solveSizes, orient, project, locate, flatten } from './camera.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
 
@@ -141,21 +142,28 @@ export const TOOLS = [
       return [text(`${slots.length} slots in ${lines} rows, ${full} of them occupied. Each occupied slot is shown enlarged under its number. The amount stands in its lower right corner; without one the slot holds 1. Identify every item, add up equal ones, and call set_player.`), ...slotSheets(img, slots).map(image)];
     } },
 
-  { name: 'measure_picture', annotations: READ, description: 'Check sizes against a picture and read positions from it. Give points whose place in your plan and in the picture you know: it finds where the camera stood, says how well your sizes fit, and what would fit better. After that, "find" turns any spot in the picture into a block position on a wall or on the ground.',
+  { name: 'measure_picture', annotations: READ, description: 'Work out sizes from a picture. Give corners with your rough guess of their position in blocks and where they are seen: perspective tells the true sizes in whole blocks and where the camera stood. After that, "find" turns any spot in the picture into a block position on a wall or on the ground.',
     input: { picture: z.number().int().min(1).optional(),
-      points: z.array(z.object({ at: z.array(z.number()).length(3).describe('[x, y, z] corner in space. A block at x 5 reaches from 5 to 6'), seen: z.array(z.number()).length(2).describe('[across, down] in fractions of the picture') })).max(20).optional().describe('6 to 10 sharp corners on both visible sides and at different heights'),
+      points: z.array(z.object({ at: z.array(z.number()).length(3).describe('[x, y, z] corner in space. A block at x 5 reaches from 5 to 6'), seen: z.array(z.number()).length(2).describe('[across, down] in fractions of the picture') })).max(24).optional().describe('8 to 12 corners on both visible sides and at different heights. Guess the numbers roughly; corners on the same line must share the same number'),
       fov: z.number().min(10).max(120).optional().describe('Vertical field of view if known. Minecraft uses 70 unless the player changed it'),
+      walls: z.array(z.object({ x: z.number().optional(), y: z.number().optional(), z: z.number().optional(), across: z.array(z.number()).length(2), up: z.array(z.number()).length(2) })).max(5).optional().describe('More planes to see straight on with the block grid: the plane (z, x or y), the range of the columns (across) and of the rows (up) in blocks'),
       find: z.array(z.object({ what: z.string().optional(), seen: z.array(z.number()).length(2), x: z.number().optional(), y: z.number().optional(), z: z.number().optional() })).max(40).optional().describe('Spots to locate, each with the plane it lies on: z for a south wall face, x for an east or west face, y for the ground or a flat top') },
-    run: ({ picture: n = 1, points, fov, find }) => {
-      const img = picture(n), aspect = img.w / img.h, out = [];
+    run: ({ picture: n = 1, points, fov, find, walls: ask }) => {
+      const img = picture(n), aspect = img.w / img.h, out = [], walls = [];
       if (points?.length) {
-        const r = solveCamera(points, aspect, { fov }), pct = v => `${(v * 100).toFixed(1)}%`, good = r.error < 0.01;
-        session.cameras[n] = r.cam; session.used = n;
-        out.push(`Average miss: ${pct(r.error)} of the picture height. ${good ? 'Good: your sizes fit the picture.' : r.error < 0.02 ? 'Usable, but something is off by about a block.' : 'Poor: a size or a point is wrong. Do not build on this yet.'}`);
-        const worst = points.map((p, i) => ({ i, p, off: r.off[i] })).filter(w => w.off > Math.max(0.008, r.error * 1.3)).sort((a, b) => b.off - a.off).slice(0, 3);
-        for (const w of worst) { const [u, v] = project(r.cam, w.p.at, aspect); out.push(`- [${w.p.at.join(', ')}] would be seen at [${u.toFixed(3)}, ${v.toFixed(3)}], but you saw it at [${w.p.seen.map(x => x.toFixed(3)).join(', ')}]`); }
-        if (!good) for (const h of betterProportions(points, aspect, r, { fov }).slice(0, 2)) { const span = Math.max(...points.map(p => p.at['xyz'.indexOf(h.axis)])) - Math.min(...points.map(p => p.at['xyz'.indexOf(h.axis)])); out.push(`- It would fit better (${pct(h.error)}) if the building were ${h.scale.toFixed(2)} times as large ${h.name}: ${(span * h.scale).toFixed(1)} instead of ${span.toFixed(1)} blocks between your points.`); }
-        out.push(`Camera: standing at x ${r.cam.eye[0].toFixed(1)}, y ${r.cam.eye[1].toFixed(1)}, z ${r.cam.eye[2].toFixed(1)}, field of view ${r.cam.fov.toFixed(0)}.`);
+        const pct = v => `${(v * 100).toFixed(1)}%`, look = fov ? orient(img, { fov }) : direction(img), sure = look && look.sure > 0.4 ? look : null;
+        const plain = points.length >= 4 ? solveCamera(points, aspect, { fov: fov || sure?.fov }) : null, better = solveSizes(points, aspect, { fov, img, look: sure });
+        const use = better && (sure || better.error < plain.error) ? better : plain, pts = use.points || points;
+        if (!use) throw new Error('Give at least 5 corners, on two sides of the building and at different heights.');
+        session.cameras[n] = use.cam; session.used = n;
+        if (use === better) {
+          out.push(sure ? 'Sizes measured from the block grid in the picture. Use these numbers from now on, also where they differ from your guess:' : 'Sizes that fit your points best:');
+          for (const [a, l] of better.changes.entries()) out.push(`- ${'xyz'[a]}: ${l.map(([x, y]) => (x === y ? `${x} stays` : `${x} becomes ${y}`)).join(', ')}`);
+          walls.push(...mainWalls(pts));
+        } else out.push(`Your sizes miss the picture by ${pct(plain.error)} of its height${plain.error < 0.008 ? ': good, keep them.' : '.'}`);
+        const far = pts.map((p, i) => ({ p, off: use.off[i] })).filter(w => w.off > 0.02).sort((a, b) => b.off - a.off).slice(0, 3);
+        for (const w of far) { const [u, v] = project(use.cam, w.p.at, aspect); out.push(`Check [${w.p.at.join(', ')}]: it should be seen at [${u.toFixed(3)}, ${v.toFixed(3)}], you pointed at [${w.p.seen.map(x => x.toFixed(3)).join(', ')}].`); }
+        out.push('The camera is known now.');
       }
       const cam = session.cameras[n];
       if (find?.length) {
@@ -165,8 +173,15 @@ export const TOOLS = [
           out.push(p ? `${name}: x ${p[0].toFixed(2)}, y ${p[1].toFixed(2)}, z ${p[2].toFixed(2)}` : `${name}: not on that plane`);
         }
       }
-      if (!out.length) throw new Error('Give points, find, or both.');
-      return [text(out.join('\n'))];
+      const cut = [];
+      for (const w of [...walls, ...(ask || [])].slice(0, 5)) {
+        if (!cam) throw new Error('Give points first, so the camera is known.');
+        const axis = ['z', 'x', 'y'].find(a => typeof w[a] === 'number'); if (!axis) throw new Error('Say which plane: z for a south or north wall, x for an east or west wall, y for the ground or a flat roof.');
+        const across = [Math.floor(w.across[0]), Math.min(Math.ceil(w.across[1]), Math.floor(w.across[0]) + 26)], up = [Math.floor(w.up[0]), Math.min(Math.ceil(w.up[1]), Math.floor(w.up[0]) + 20)];
+        cut.push(text(`Plane ${axis} = ${w[axis]} seen straight on, one cell per block. Columns are ${axis === 'x' ? 'z' : 'x'}, rows are ${axis === 'y' ? 'z' : 'y'}. Only what lies on this plane is true to the grid; things in front of or behind it are shifted.`), image(gridded(flatten(img, cam, axis, w[axis], across, up, 22), across, up)));
+      }
+      if (!out.length && !cut.length) throw new Error('Give points, find, walls, or several of them.');
+      return [...(out.length ? [text(out.join('\n'))] : []), ...cut];
     } },
 
   { name: 'compare_picture', annotations: READ, description: 'Lay a build over the picture it is made from, whole or zoomed in, from the exact spot the picture was taken. Needs measure_picture first.',
@@ -259,8 +274,26 @@ export function fitBuild(n) {
   return { b, changes, before, after: simulate(b.build, items).share };
 }
 
+/** The direction of the camera, worked out once per picture. */
+const looks = new WeakMap(), direction = img => { if (!looks.has(img)) looks.set(img, orient(img)); return looks.get(img); };
+/** The largest front and side wall among measured corners, with some room around them. */
+function mainWalls(points) {
+  return ['z', 'x'].flatMap(axis => {
+    const a = 'xyz'.indexOf(axis), b = 2 - a, all = [...new Set(points.map(p => p.at[a]))].map(v => { const on = points.filter(p => p.at[a] === v).map(p => p.at), c = on.map(p => p[b]), h = on.map(p => p[1]); return { v, n: on.length, across: [Math.min(...c), Math.max(...c)], up: [Math.min(...h), Math.max(...h)] }; });
+    const best = all.filter(w => w.n >= 2 && Number.isInteger(w.v)).sort((x, y) => (y.across[1] - y.across[0]) * (y.up[1] - y.up[0]) - (x.across[1] - x.across[0]) * (x.up[1] - x.up[0]))[0];
+    return best ? [{ [axis]: best.v, across: [best.across[0] - 2, best.across[1] + 2], up: [Math.max(0, best.up[0] - 1), Math.max(...points.map(p => p.at[1])) + 2] }] : [];
+  });
+}
+
 /** Run a tool by name with unchecked arguments. Mistakes come back as text the AI can act on. */
 export async function callTool(name, args) {
+  if (!process.env.OPENCRAFT_TRACE) return run(name, args);
+  // For tuning: everything a model asks for and is told, one line each.
+  const t = Date.now(), r = await run(name, args);
+  fs.appendFileSync(process.env.OPENCRAFT_TRACE, `${JSON.stringify({ at: new Date(t).toISOString().slice(11, 19), ms: Date.now() - t, name, args, error: !!r.isError, pictures: r.content.filter(c => c.type === 'image').length, text: r.content.filter(c => c.type === 'text').map(c => c.text).join('\n').slice(0, 3000) })}\n`);
+  return r;
+}
+async function run(name, args) {
   const t = TOOLS.find(x => x.name === name);
   if (!t) return { isError: true, content: [text(`There is no tool "${name}". Tools: ${TOOLS.map(x => x.name).join(', ')}.`)] };
   const p = z.object(t.input).safeParse(args ?? {});

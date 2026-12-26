@@ -150,7 +150,7 @@ function settingsFor(p) {
     p.kind === 'cli' || p.local ? el('button', { type: 'button', className: 'plain', textContent: '다시 확인', onclick: async () => { links = await get('/api/providers?fresh=1'); drawThread(); drawConnect(); } }) : null));
   return el('div', { className: 'set' }, ...kids);
 }
-const choice = p => el('div', { className: `choice${links.current === p.id ? ' on' : ''}` }, el('button', { type: 'button', ariaExpanded: String(openId === p.id), onclick: () => { openId = openId === p.id ? null : p.id; drawConnect(); } }, p.custom ? '직접 지정' : p.name, el('small', { className: p.state === 'ready' && !p.bills ? 'good' : '', textContent: ABOUT[p.state](p) })), openId === p.id ? settingsFor(p) : null);
+const choice = p => el('div', { className: `choice${links.current === p.id ? ' on' : ''}` }, el('button', { type: 'button', ariaExpanded: String(openId === p.id), onclick: () => { openId = openId === p.id ? null : p.id; drawConnect(); } }, p.custom ? '직접 지정' : p.name, p.pick ? el('span', { className: 'pick', textContent: '추천' }) : null, el('small', { className: p.state === 'ready' && !p.bills ? 'good' : '', textContent: ABOUT[p.state](p) })), openId === p.id ? settingsFor(p) : null);
 
 let paths = null;
 function commands() {

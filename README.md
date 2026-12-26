@@ -1,24 +1,59 @@
-# OpenCraft (시제품)
+# OpenCraft
 
-말이나 캡처로 마인크래프트 건축물을 설계하고, 3D로 층별로 뜯어보고, 게임으로 가져가는 MCP 서버입니다. 자바판 1.21.4 블록 기준입니다.
+말, 설계도, 캡처를 마인크래프트 건축물로 바꾸는 AI 도구입니다. 완성된 건물은 3D로 돌려보고, 한 층씩 뜯어보고, 순서대로 따라 짓거나 게임에 바로 넣을 수 있습니다. 자바판 1.21.4 블록 기준입니다.
 
-## 쓰는 법
+## 시작하기
 
-1. Claude Code에 연결: `claude mcp add --scope user opencraft -- node "<이 폴더>/src/server.js"`
-2. 새 대화에서 만들고 싶은 건물을 말하거나 캡처를 붙여넣습니다.
-3. Claude가 준 링크로 뷰어를 엽니다. 뷰어만 따로 열려면 `node src/web.js`
+Node 22.13 이상이 필요합니다.
 
-뷰어 단축키: `1` 전체, `2` 층별(위아래 화살표), `3` 분해, `4` 따라 짓기(좌우 화살표)
+```bash
+npm install
+npm start
+```
 
-## 구성
+브라우저에서 http://localhost:4180 을 열고 **AI 연결**에서 쓸 AI를 고릅니다.
 
-- `src/build.js` 설계도를 블록으로 바꾸는 엔진과 자체 검사
-- `src/mesh.js`, `src/textures.js` 블록 모양과 직접 그린 텍스처 (모장 파일을 쓰지 않음)
-- `src/render.js` AI가 결과를 확인할 때 쓰는 그림 렌더러
-- `src/export.js` 데이터팩, Litematica, WorldEdit 내보내기
-- `src/server.js` MCP 도구, `src/guide.md` AI가 읽는 설계 지침
-- `viewer/` 3D 뷰어, `builds/` 저장된 건축물 (버전별)
+## 할 수 있는 일
 
-테스트: `npm test`
+- **사진으로 짓기**: 건물 캡처를 붙여넣으면 같은 건물을 3D로 만듭니다.
+- **말로 짓기**: 원하는 건물을 적으면 AI가 설계하고, 대화로 계속 고칩니다.
+- **크리에이티브와 서바이벌**: 서바이벌에서는 가진 자원으로 어디까지 지을 수 있는지 미리 돌려보고, 모자란 재료를 가진 것으로 바꿔줍니다.
+- **인벤토리**: 게임과 같은 모양의 창에서 자원을 정리합니다. 인벤토리 캡처를 읽거나, 자바판 월드 저장 파일과 연결할 수 있습니다.
+- **내보내기**: Litematica, WorldEdit, 데이터팩, 또는 월드에 직접 넣기.
+
+## 사진에서 크기를 재는 방법
+
+마인크래프트의 모든 모서리는 세 방향으로만 뻗어 있습니다. OpenCraft는 이 점을 이용해 AI의 눈대중 대신 픽셀로 잽니다.
+
+1. 사진 속 직선들이 모이는 방향으로 카메라 각도와 시야각을 구합니다.
+2. 벽에 반복되는 블록 경계로 건물이 몇 칸인지 구합니다.
+3. 벽을 정면으로 펴고 칸마다 블록 위치를 표시해 AI에게 보여줍니다.
+4. 만든 건물을 사진 위에 겹쳐 어긋난 곳을 고칩니다.
+
+아직 게임의 실제 캡처로는 충분히 검증하지 않았습니다. 잘라낸 캡처와 기울어진 사진은 결과가 부정확할 수 있습니다.
+
+## 연결할 수 있는 AI
+
+| 방식 | 종류 |
+| --- | --- |
+| 설치한 도구 | Grok Build (추천), Claude Code, Codex |
+| API 키 | xAI, Claude, OpenAI, Gemini, OpenRouter |
+| 내 컴퓨터 | Ollama, LM Studio, OpenAI 호환 서버 |
+
+설치한 도구는 직접 로그인한 상태 그대로 실행합니다. OpenCraft는 로그인 정보를 보거나 저장하지 않습니다. API 키는 이 컴퓨터에만 저장됩니다.
+
+## 다른 AI 앱에서 쓰기 (MCP)
+
+```bash
+claude mcp add --scope user opencraft -- node "<이 폴더>/src/server.js"
+```
+
+Codex와 Grok Build용 명령은 앱의 **AI 연결** 창에 있습니다.
+
+## 개발
+
+- `npm test` 전체 테스트
+- `node scripts/eval-picture.mjs modern claude-code <결과 폴더> claude-haiku-5-5` 정답이 있는 건물을 사진으로 보여주고 얼마나 똑같이 짓는지 채점 (고른 AI의 사용량이 듭니다)
+- `src/camera.js` 사진 측정, `src/build.js` 설계도를 블록으로, `src/survival.js` 자원 계산, `src/tools.js` AI가 쓰는 도구, `viewer/` 화면
 
 마인크래프트 공식 제품이 아닙니다. Mojang 또는 Microsoft의 승인을 받지 않았고 관련도 없습니다.
