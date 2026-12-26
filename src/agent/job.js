@@ -66,7 +66,7 @@ async function work(p, { text, images, build, chat, mine }, abort) {
   const shelf = path.join(HOME, 'pictures'), kept = build && store.reference(build);
   fs.rmSync(shelf, { recursive: true, force: true });
   fs.mkdirSync(shelf, { recursive: true });
-  Object.assign(session, { cameras: {}, used: null, pictures: images.map((i, n) => { const f = path.join(shelf, `${n + 1}.${i.type.split('/')[1]}`); fs.writeFileSync(f, Buffer.from(i.data, 'base64')); return f; }) });
+  Object.assign(session, { cameras: {}, used: null, looks: 0, pictures: images.map((i, n) => { const f = path.join(shelf, `${n + 1}.${i.type.split('/')[1]}`); fs.writeFileSync(f, Buffer.from(i.data, 'base64')); return f; }) });
   // Changing a build that came from a picture: keep that picture at hand.
   if (!images.length && kept) { session.pictures = [kept]; const cam = store.camera(build); if (cam) session.cameras[1] = cam; }
   const last = () => j.steps.at(-1);
@@ -82,7 +82,7 @@ async function work(p, { text, images, build, chat, mine }, abort) {
   events.on('event', follow);
   try {
     await (p.kind === 'cli' ? CLI[p.id] : API[p.kind])({ p, system: SYSTEM, prompt: request(text, { build, chat, pictures: ready.notes }), images: ready.shown, on, signal: abort.signal });
-    j.state = 'done';
+    j.state = abort.signal.aborted ? 'stopped' : 'done';
   } catch (e) {
     j.state = e.code === 'stopped' || abort.signal.aborted ? 'stopped' : 'failed';
     if (j.state === 'failed') j.error = { code: e instanceof AgentError ? e.code : 'failed', detail: String(e.message || '').slice(0, 600) };
@@ -94,6 +94,11 @@ async function work(p, { text, images, build, chat, mine }, abort) {
   // Whatever was saved belongs to this request, also when it was stopped halfway.
   const touched = store.list().filter(b => b.version > (versions.get(b.id) || 0)).map(b => b.id);
   j.saved = touched.includes(build) ? build : touched.find(id => !versions.has(id)) || touched[0] || null;
+  // A later change can make things worse. When rebuilding a picture, the version that matches it best is the result.
+  if (images.length && j.saved) {
+    const first = versions.get(j.saved) || 0, now = store.load(j.saved).version, all = store.match(j.saved), best = Object.keys(all).map(Number).filter(v => v > first).sort((a, b) => all[b] - all[a] || b - a)[0];
+    if (best && best !== now && all[best] > (all[now] ?? 0) + 1) { const b = store.save(store.load(j.saved, best).spec, j.saved); store.match(j.saved, b.version, all[best]); }
+  }
   const home = j.saved || build;
   if (home) {
     const fresh = home !== build, said = j.steps.filter(s => s.kind === 'say').at(-1)?.text.trim(), old = fresh ? [] : chat;

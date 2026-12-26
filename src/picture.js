@@ -101,6 +101,23 @@ function fromCamera(build, cam, aspect, box, w, show) {
   return { w: cw, h: ch, rgb: cut(shot.rgb, 3, Uint8Array), depth: cut(shot.depth, 1, Float32Array), face: cut(shot.face, 1, Uint8Array) };
 }
 
+/**
+ * How well a build matches the picture, 0 to 1, without knowing the answer: how alike the colours are where the building
+ * stands, and how much of its outline lies on an edge in the picture. Good for telling whether a change helped.
+ * The outline only judges what was built, so the colours count more: they also notice what is missing.
+ */
+export function likeness(img, build, cam, show) {
+  const aspect = img.w / img.h, all = [0, 0, 1, 1], w = 480, whole = fromCamera(build, cam, aspect, all, w), only = fromCamera(build, cam, aspect, all, w, show), a = crop(img, all, w, 4000), h = Math.min(a.h, whole.h, only.h), box = subject(img);
+  const px = (p, x, y, k) => p.rgb[(y * w + x) * 3 + k], near = (x, y) => { let top = 0; for (const [i, j] of [[1, 0], [0, 1]]) { let g = 0; for (let k = 0; k < 3; k++) g += Math.abs(px(a, x + i, y + j, k) - px(a, x - i, y - j, k)); top = Math.max(top, g); } return top; };
+  let same = 0, seen = 0, on = 0, edge = 0;
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    const o = y * w + x, u = x / w, v = y / h, mine = only.face[o] > 0;
+    if (mine || (u > box[0] && u < box[2] && v > box[1] && v < box[3])) { let d = 0; for (let k = 0; k < 3; k++) d += Math.abs(px(a, x, y, k) - px(whole, x, y, k)); same += Math.max(0, 1 - d / 150); seen++; }
+    if (mine !== only.face[o + 1] > 0 || mine !== only.face[o + w] > 0) { edge++; if (Math.max(near(x, y), near(x + 1, y), near(x, y + 1)) > 60) on++; }
+  }
+  return seen && edge ? { colour: same / seen, outline: on / edge, total: (same / seen) * 0.75 + (on / edge) * 0.25 } : null;
+}
+
 /** The picture on the left, the build from the same spot on the right. */
 export function sideBySide(img, build, cam, { box = [0, 0, 1, 1], show, w = 760 } = {}) {
   const aspect = img.w / img.h, b = fromCamera(build, cam, aspect, box, w, show), a = crop(img, box, b.w, 4000), h = Math.min(a.h, b.h), W = a.w + b.w + 8, out = new Uint8Array(W * h * 3).fill(255);

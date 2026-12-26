@@ -72,6 +72,13 @@ export function save(spec, id) {
   return load(id, v);
 }
 
+/** How well each version matched its picture, 0 to 100, as { version: number }. */
+export function match(id, version, value) {
+  const f = path.join(dir(id), 'match.json'), all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : {};
+  if (value !== undefined) { all[version] = value; fs.writeFileSync(f, JSON.stringify(all)); }
+  return all;
+}
+
 /** Where the picture a build was made from was taken, so the build can be laid over it. */
 export function camera(id, cam) {
   const f = path.join(dir(id), 'camera.json');

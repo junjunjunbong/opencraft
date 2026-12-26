@@ -5,9 +5,10 @@ import { initCatalog } from '../src/blocks.js';
 import { initItems } from '../src/items.js';
 import { compile } from '../src/build.js';
 import { render } from '../src/render.js';
-import { decode, crop, ruled, subject, sideBySide, outlined } from '../src/picture.js';
+import { decode, crop, ruled, subject, sideBySide, outlined, likeness } from '../src/picture.js';
 import { orient, project, solveCamera, solveSizes, locate } from '../src/camera.js';
 import jpeg from 'jpeg-js';
+import { kindOf } from '../src/steps.js';
 import { findSlots, slotSheets } from '../src/slots.js';
 const data = f => JSON.parse(fs.readFileSync(new URL(`../data/${f}.json`, import.meta.url)));
 initCatalog(data('blocks')); initItems(data('items'));
@@ -74,4 +75,9 @@ test('slots of a screenshot are found at any interface scale', () => {
     assert.equal(slotSheets(chest(s, [0, 8]), slots).length, 1);
   }
   assert.equal(findSlots(decode(render(build, { width: 640, height: 400 }))), null, 'a building has no slots');
+});
+test('the match number falls when a build gets worse', () => {
+  const { spec, camera } = JSON.parse(fs.readFileSync(new URL('./pictures/modern.json', import.meta.url))), good = compile(spec), img = decode(render(good, { camera, width: 1280, height: 720 })), of = b => likeness(img, b, camera, i => kindOf(b, i) === 'build').total;
+  const low = structuredClone(spec); low.parts[1].ops = low.parts[1].ops.slice(0, 7); const off = structuredClone(spec); off.palette = {}; off.swap = { white_concrete: 'red_concrete' };
+  assert.ok(of(good) > 0.85, `${of(good)}`); assert.ok(of(compile(low)) < of(good) - 0.1); assert.ok(of(compile(off)) < of(good) - 0.05);
 });

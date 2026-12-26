@@ -13,7 +13,7 @@ import { catalog, suggest } from './blocks.js';
 import { render, VIEWS } from './render.js';
 import { exportBuild, installToWorld, FORMATS } from './export.js';
 import { findSlots, slotSheets } from './slots.js';
-import { decode, ruled, sideBySide, outlined, gridded } from './picture.js';
+import { decode, ruled, sideBySide, outlined, gridded, likeness } from './picture.js';
 import { solveCamera, solveSizes, orient, project, locate, flatten } from './camera.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
@@ -73,13 +73,20 @@ function over(b, n, box, wide) {
   const img = picture(n), cam = session.cameras[n], show = buildOnly(b.build);
   return [text('Left: the picture. Right: the build from the same spot.'), image(sideBySide(img, b.build, cam, { box, w: wide ? 760 : 620 })), text('Pink: edges of the build drawn over the picture. They should lie on the edges in the picture. Fix the largest gap first.'), image(outlined(img, b.build, cam, { box, show, w: wide ? 1200 : 1000 }))];
 }
+/** Tell the AI in a number whether a change helped, and where to go back to when it did not. */
+function judge(b, n) {
+  const f = likeness(picture(n), b.build, session.cameras[n], buildOnly(b.build)); if (!f) return 'The build cannot be seen from the spot of the picture. Check its position.';
+  const now = Math.round(f.total * 100), before = Object.entries(store.match(b.id)).sort((x, y) => y[1] - x[1])[0];
+  store.match(b.id, b.version, now);
+  return `Match with the picture: ${now} of 100 (colours ${Math.round(f.colour * 100)}, outline ${Math.round(f.outline * 100)}).${before && before[1] > now + 1 ? ` Version ${before[0]} matched better (${before[1]}), so this change made it worse. Continue from that one with base_version ${before[0]}.` : ''}`;
+}
 /** What a save returns: laid over the picture when there is one, otherwise a plain view. */
 function result(b, view, from) {
   const n = from || session.used;
   if (n && session.pictures[n - 1]) {
     session.used = n;
     if (!store.reference(b.id)) store.reference(b.id, session.pictures[n - 1]);
-    if (session.cameras[n]) { store.camera(b.id, session.cameras[n]); return [text(summary(b)), ...over(b, n)]; }
+    if (session.cameras[n]) { store.camera(b.id, session.cameras[n]); session.looks = 0; return [text(summary(b)), text(judge(b, n)), ...over(b, n)]; }
   }
   return [text(summary(b)), image(shot(b, { view }))];
 }
@@ -130,6 +137,7 @@ export const TOOLS = [
       if (file) { if (!fs.existsSync(file)) throw new Error(`No file at ${file}`); if (!session.pictures.includes(file)) session.pictures.push(file); n = session.pictures.indexOf(file) + 1; }
       const img = picture(n), box = crop ? [Math.max(0, Math.min(crop[0], crop[2])), Math.max(0, Math.min(crop[1], crop[3])), Math.min(1, Math.max(crop[0], crop[2])), Math.min(1, Math.max(crop[1], crop[3]))] : [0, 0, 1, 1];
       if (box[2] - box[0] < 0.01 || box[3] - box[1] < 0.01) throw new Error('That crop is too small.');
+      if (crop && (session.looks = (session.looks || 0) + 1) > 4) return [text('That is enough zooming. Rough corners are fine: the tool finds the exact spots. Call measure_picture now, and use its walls to read details block by block.')];
       return [text(`Picture ${n || 1}, ${img.w}x${img.h}. The ruler counts from 0 at the left and top to 1 at the right and bottom of the whole picture.`), image(ruled(img, box))];
     } },
 
@@ -155,7 +163,7 @@ export const TOOLS = [
         const plain = points.length >= 4 ? solveCamera(points, aspect, { fov: fov || sure?.fov }) : null, better = solveSizes(points, aspect, { fov, img, look: sure });
         const use = better && (sure || better.error < plain.error) ? better : plain, pts = use.points || points;
         if (!use) throw new Error('Give at least 5 corners, on two sides of the building and at different heights.');
-        session.cameras[n] = use.cam; session.used = n;
+        session.cameras[n] = use.cam; session.used = n; session.looks = 0;
         if (use === better) {
           out.push(sure ? 'Sizes measured from the block grid in the picture. Use these numbers from now on, also where they differ from your guess:' : 'Sizes that fit your points best:');
           for (const [a, l] of better.changes.entries()) out.push(`- ${'xyz'[a]}: ${l.map(([x, y]) => (x === y ? `${x} stays` : `${x} becomes ${y}`)).join(', ')}`);
@@ -196,11 +204,11 @@ export const TOOLS = [
     } },
 
   { name: 'edit_build', annotations: WRITE, description: 'Change a build and save it as a new version. Parts are matched by name: a known name is replaced, a new name is added.',
-    input: { id, set_parts: z.array(part).optional(), remove_parts: z.array(z.string()).optional(), set_palette: z.record(z.string(), z.string()).optional(), set_components: z.record(z.string(), z.array(op)).optional(),
+    input: { id, base_version: z.number().int().min(1).optional().describe('Start from this earlier version instead of the newest'), set_parts: z.array(part).optional(), remove_parts: z.array(z.string()).optional(), set_palette: z.record(z.string(), z.string()).optional(), set_components: z.record(z.string(), z.array(op)).optional(),
       order: z.array(z.string()).optional().describe('All part names in the new order'), name: z.string().optional(), seed: z.number().int().optional(),
       clear_swaps: z.boolean().optional().describe('Undo the material swaps made by fit_to_resources'), view: z.enum(Object.keys(VIEWS)).optional().describe('Angle of the returned picture') },
     run: a => {
-      const old = store.load(a.id).spec, spec = structuredClone(old);
+      const old = store.load(a.id, a.base_version).spec, spec = structuredClone(old);
       for (const n of a.remove_parts || []) { const i = spec.parts.findIndex(p => p.name === n); if (i < 0) throw new Error(`No part "${n}". Parts: ${spec.parts.map(p => p.name).join(', ')}.`); spec.parts.splice(i, 1); }
       for (const p of a.set_parts || []) { const i = spec.parts.findIndex(q => q.name === p.name); i < 0 ? spec.parts.push(p) : (spec.parts[i] = { kind: spec.parts[i].kind, ...p }); }
       if (a.order) { const s = [...a.order].sort().join('|'); if (s !== spec.parts.map(p => p.name).sort().join('|')) throw new Error(`order must list exactly these parts: ${spec.parts.map(p => p.name).join(', ')}.`); spec.parts.sort((p, q) => a.order.indexOf(p.name) - a.order.indexOf(q.name)); }
@@ -209,7 +217,7 @@ export const TOOLS = [
       if (a.name) spec.name = a.name;
       if (a.seed !== undefined) spec.seed = a.seed;
       if (a.clear_swaps) delete spec.swap;
-      if (JSON.stringify(spec) === JSON.stringify(old)) throw new Error('Nothing changed. Give set_parts, remove_parts, set_palette, set_components, order, name or seed.');
+      if (JSON.stringify(spec) === JSON.stringify(a.base_version ? store.load(a.id).spec : old)) throw new Error('Nothing changed. Give set_parts, remove_parts, set_palette, set_components, order, name or seed.');
       return result(store.save(spec, a.id), a.view || 'south-east');
     } },
 
