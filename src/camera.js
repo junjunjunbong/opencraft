@@ -439,6 +439,12 @@ function solve(points, aspect, { img, look, fov } = {}) {
     walls.forEach(g => { const n = tries[0].i; g.clear = g.grid[0][n].clear + g.grid[1][n].clear; });
     walls.sort((x, y) => y.clear * Math.sqrt(y.area) - x.clear * Math.sqrt(x.area));
     align(walls.slice(0, 1));
+    // With the eye in place every corner follows from where it was pointed at, whatever its size was guessed to be.
+    const settle = () => {
+      const g = walls[0], fixed = n[g.a] + g.k, start = [...cam.eye, ...sizes.flat()], move = start.map((_, i) => i).filter(i => i > 2 && i !== fixed);
+      const r = descend(start, w => [...off(w, yaw, 1), ...steps.map(([k, gap]) => Math.max(0, 0.25 - (w[k + 1] - w[k]) / gap) * 0.3)], move, 60).v;
+      vals.forEach((l, a) => { const w = whole(l.map((_, k) => r[n[a] + k]), -1).w; w.forEach((x, k) => { if (n[a] + k !== fixed) sizes[a][k] = x; }); });
+    };
     // The grid is known now, so every corner can only be in a few places. Take the ones where the picture has its edges.
     const cost = (list, lines) => {
       let e = 0;
@@ -451,7 +457,8 @@ function solve(points, aspect, { img, look, fov } = {}) {
       for (const [i, j] of lines) { const p = px(cam, at[i].map((k, a) => sizes[a][k])), q = px(cam, at[j].map((k, a) => sizes[a][k])); if (p && q) e -= edgeAt(L, p, q) * 2.5; }
       return e;
     };
-    for (let pass = 0; pass < 3; pass++) {
+    const everyone = points.map((_, i) => i), worth = () => cost(everyone, pairs) + sizes.flat().filter(x => x % 1).length * 1.2;
+    const improve = () => {
       let moved = false;
       sizes.forEach((l, a) => l.forEach((now, k) => {
         const list = at.map((q, i) => (q[a] === k ? i : -1)).filter(i => i >= 0), lines = pairs.filter(([i, j]) => list.includes(i) || list.includes(j));
@@ -464,10 +471,41 @@ function solve(points, aspect, { img, look, fov } = {}) {
         }
         l[k] = best; if (best !== now) moved = true;
       }));
-      align(walls.filter(g => Number.isInteger(sizes[g.a][g.k])).slice(0, 4));
-      if (!moved) break;
-    }
+      return moved;
+    };
+    const keep = () => sizes.map(l => [...l]), load = q => q.forEach((l, a) => l.forEach((x, k) => { sizes[a][k] = x; }));
+    // Two ways to begin: from the measured sizes, and from the rays through the points. The one the picture supports better wins.
+    const start = keep(); improve(); const one = { e: worth(), q: keep() };
+    load(start); settle(); improve(); if (worth() > one.e - 0.5) load(one.q);
+    for (let pass = 0; pass < 2; pass++) { align(walls.filter(g => Number.isInteger(sizes[g.a][g.k])).slice(0, 4)); if (!improve()) break; }
   }
-  const out = points.map((p, i) => ({ at: at[i].map((k, a) => sizes[a][k]), seen: p.seen })), gaps = out.map(p => { const q = project(cam, p.at, aspect); return Math.hypot((q[0] - p.seen[0]) * aspect, q[1] - p.seen[1]); });
-  return { cost: sides[0].e, cam, points: out, off: gaps, error: Math.sqrt(sum2(gaps) / gaps.length), missed, edges, scale: s, tries: tries.slice(0, 3), exact, changes: vals.map((l, a) => l.map((x, k) => [x, sizes[a][k]])) };
+  // Corners that were said to share a line but do not: move only them, along one direction, to where they are seen.
+  const place2 = points.map((p, i) => at[i].map((k, a) => sizes[a][k])), miss2 = P => { const q = project(cam, P, aspect); return q[2] > 0.3 ? (i => Math.hypot((q[0] - points[i].seen[0]) * aspect, q[1] - points[i].seen[1])) : () => 9; };
+  let apart = 0;
+  if (img && walls.length) place2.forEach((P, i) => {
+    const now = miss2(P)(i); if (now < 0.028) return;
+    let best = null; for (let a = 0; a < 3; a++) for (let d = -9; d <= 9; d++) if (d) { const Q = [...P]; Q[a] += d; const e = miss2(Q)(i); if (!best || e + Math.abs(d) * 0.0006 < best.e) best = { e: e + Math.abs(d) * 0.0006, Q }; }
+    if (best.e < 0.016 && best.e < now * 0.5) { place2[i] = best.Q; apart++; }
+  });
+  const out = points.map((p, i) => ({ at: place2[i], seen: p.seen })), gaps = out.map(p => { const q = project(cam, p.at, aspect); return Math.hypot((q[0] - p.seen[0]) * aspect, q[1] - p.seen[1]); });
+  return { cost: sides[0].e, apart, cam, points: out, off: gaps, error: Math.sqrt(sum2(gaps) / gaps.length), missed, edges, scale: s, tries: tries.slice(0, 3), exact, changes: vals.map((l, a) => l.map((x, k) => [x, sizes[a][k]])) };
+}
+
+/**
+ * Which plane does a wall stand on? corners are two opposite corners as seen in the picture. The camera is known, so on
+ * the right plane the block borders fall on whole numbers and so do the corners. near: planes that are likely, from
+ * walls already known. Returns { axis, value, across, up, clear } or null.
+ */
+export function findWall(img, cam, axis, corners, { near = [], from = -24, to = 24 } = {}) {
+  const aspect = img.w / img.h, a = 'xyz'.indexOf(axis), b = 2 - a, tries = [];
+  for (let value = Math.round(cam.eye[a]) + from; value <= Math.round(cam.eye[a]) + to; value++) {
+    if (Math.abs(value - cam.eye[a]) < 2) continue;
+    const [p, q] = corners.map(c => locate(cam, c, { [axis]: value }, aspect)); if (!p || !q) continue;
+    const raw = [Math.min(p[b], q[b]), Math.max(p[b], q[b]), Math.min(p[1], q[1]), Math.max(p[1], q[1])], r = raw.map(Math.round);
+    if (r[1] - r[0] < 2 || r[3] - r[2] < 2 || r[1] - r[0] > 48 || r[3] - r[2] > 40 || r[2] < -3) continue;
+    const g = grids(flatten(img, cam, axis, value, [r[0], r[1]], [r[2], r[3]], 18), [1, 0.83, 0.87, 0.91, 1.09, 1.13, 1.18]), on = d => (Math.min(d[0].at, 1 - d[0].at) < 0.12 ? d[0].clear : 0);
+    const loose = raw.reduce((e, x, i) => e + (x - r[i]) ** 2, 0) / 4;
+    tries.push({ axis, value, across: [r[0], r[1]], up: [r[2], r[3]], clear: on(g[0]) + on(g[1]), score: on(g[0]) + on(g[1]) - loose * 8 + (near.includes(value) ? 1.5 : 0) });
+  }
+  return tries.sort((x, y) => y.score - x.score)[0] || null;
 }

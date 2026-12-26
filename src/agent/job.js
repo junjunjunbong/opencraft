@@ -66,7 +66,7 @@ async function work(p, { text, images, build, chat, mine }, abort) {
   const shelf = path.join(HOME, 'pictures'), kept = build && store.reference(build);
   fs.rmSync(shelf, { recursive: true, force: true });
   fs.mkdirSync(shelf, { recursive: true });
-  Object.assign(session, { cameras: {}, used: null, looks: 0, pictures: images.map((i, n) => { const f = path.join(shelf, `${n + 1}.${i.type.split('/')[1]}`); fs.writeFileSync(f, Buffer.from(i.data, 'base64')); return f; }) });
+  Object.assign(session, { cameras: {}, read: {}, found: {}, used: null, looks: 0, pictures: images.map((i, n) => { const f = path.join(shelf, `${n + 1}.${i.type.split('/')[1]}`); fs.writeFileSync(f, Buffer.from(i.data, 'base64')); return f; }) });
   // Changing a build that came from a picture: keep that picture at hand.
   if (!images.length && kept) { session.pictures = [kept]; const cam = store.camera(build); if (cam) session.cameras[1] = cam; }
   const last = () => j.steps.at(-1);

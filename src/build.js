@@ -151,6 +151,19 @@ const OPS = {
     for (const p of pts) c.put(...vec(p, 3, 'at'), c.name(op.block));
   },
 
+  pattern(c, op) {
+    if (!['x', 'y', 'z'].includes(op.axis)) throw new Error('pattern needs axis: z for a south or north wall, x for an east or west wall, y for a flat layer.');
+    if (!Array.isArray(op.rows) || !op.rows.length || !op.rows.every(r => typeof r === 'string')) throw new Error('pattern needs rows: one text per row, from top to bottom.');
+    const [p0, q0] = vec(op.from, 2, 'from'), at = Math.round(op.at), top = q0 + op.rows.length - 1;
+    if (!Number.isFinite(at)) throw new Error('pattern needs at: the position of the layer.');
+    op.rows.forEach((row, j) => [...row].forEach((ch, i) => {
+      if (ch === '.' || ch === ' ') return;
+      if (!op.key?.[ch]) throw new Error(`pattern uses "${ch}", but key has no block for it.`);
+      const p = p0 + i, q = op.axis === 'y' ? q0 + j : top - j;
+      c.put(...(op.axis === 'z' ? [p, q, at] : op.axis === 'x' ? [at, q, p] : [p, at, q]), c.name(op.key[ch]));
+    }));
+  },
+
   line(c, op) {
     const pts = op.points || [op.from, op.to];
     for (let i = 0; i + 1 < pts.length; i++) {

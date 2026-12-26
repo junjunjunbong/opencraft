@@ -13,10 +13,11 @@ A build is a JSON spec: a palette, and parts made of operations. You design in a
 
 The goal is a build that lies exactly over the picture. You say what belongs together, the tools measure. Never count blocks along a wall and never work out perspective in your head: both are slow and wrong.
 
-1. **Call `measure_picture` right away** with 8 to 12 corners, read off the ruler of the attached pictures: the front wall at the ground and at its top, the far end of the side wall, eaves, both ends of the ridge. Roughly right is enough, the tool finds the exact spots itself, so do not zoom in first.
-   The wall that faces the viewer most is the south front (z is the same along it, x grows to the right). The side seen to its right is the east side, to its left the west side. The grass block is y 0, so walls start at y 1. Guess the sizes in blocks; corners on one line must share the same number. Positions are corners in space: a block at x 5 reaches from 5 to 6.
-2. **Take over its numbers.** It also returns the main walls seen straight on with the block grid. Read openings, doors, frames and materials from the cells: each cell is one block and carries its position. Ask for other planes with `walls`: the plane of the gable shows the roof steps, y 1 shows paths, another z or x shows a part that stands forward or back.
-3. **Build early**, with `from_picture`: all volumes, the roof, the openings. It need not be perfect yet.
+1. **Call `measure_picture` right away**, read off the ruler of the attached pictures. Roughly right is enough, the tool finds the exact spots itself, so do not zoom in first. Give both:
+   - `points`: 6 to 10 corners with a guess of their position in blocks: the front wall at the ground and at its top, the far end of the side wall, eaves, both ends of the ridge. The wall that faces the viewer most is the south front (z is the same along it, x grows to the right). The side seen to its right is the east side, to its left the west side. The grass block is y 0, so walls start at y 1. Only corners that really share a line share a number: an upper floor that stands back has its own x and z.
+   - `read_walls`: two opposite corners of every flat piece of wall you see, upper floors, wings and gables included. No block numbers needed.
+2. **Take over what it read.** It returns every wall as letters, one per block, with the names of the blocks. `create_build` with `from_picture` and `use_walls` starts from exactly those walls. Do not type them again. A wall is missing or looks wrong? Call again with `read_walls` only. `walls` shows any plane straight on as a picture: the plane of a gable shows the roof steps, y 1 shows paths.
+3. **Build early**: walls from the picture, plus your roofs, ceilings and door. It need not be perfect yet.
 4. **Compare and correct.** Every save is laid over the picture. The pink outline must sit on the edges you see. Note every gap at once, then fix them all in one edit. Outline first, then roof steps, openings, colours, small details. `compare_picture` with a crop shows a part closely. The match number tells whether an edit helped; when it fell, go back with `base_version` and change less. Two to four edits are normal. Stop when the outline is within half a block everywhere.
 5. **Name the blocks** by colour and texture, through `$palette` names, so a wrong guess is a one-line fix.
 6. **Complete what is hidden.** Continue roof and walls in the same rhythm, repeat the window spacing, close the back, and give it a plausible inside. Tell the person which sides you inferred.
@@ -70,6 +71,7 @@ x grows east, y grows up, z grows south. Put the ground surface at y 0, so the f
 |---|---|
 | `box` | `from`, `to`, `block`, `mode`: fill, walls, shell, frame |
 | `clear` | `from`, `to` |
+| `pattern` | `axis`, `at`, `from`, `rows`, `key`. One layer drawn with letters. `axis` z: a south or north wall, `from` is [x, y] of the lower left block; x: an east or west wall, [z, y]; y: a flat layer, [x, z]. `rows` run from top to bottom (for y from north to south), `.` leaves a spot alone, `key` names the block of each letter |
 | `set` | `at`: one position or a list, `block` |
 | `line` | `from`, `to` or `points`, `block` |
 | `replace` | `from`, `to`, `match`: name or list, `block` |

@@ -14,7 +14,8 @@ import { render, VIEWS } from './render.js';
 import { exportBuild, installToWorld, FORMATS } from './export.js';
 import { findSlots, slotSheets } from './slots.js';
 import { decode, ruled, sideBySide, outlined, gridded, likeness } from './picture.js';
-import { solveCamera, solveSizes, orient, project, locate, flatten } from './camera.js';
+import { readWalls, planesOf, draft } from './walls.js';
+import { solveCamera, solveSizes, orient, project, locate, flatten, findWall } from './camera.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
 
@@ -59,7 +60,7 @@ function shot(b, { view, from_layer, to_layer, parts, hide_landscape, zoom, focu
 }
 
 // Pictures to rebuild from. The app fills this before a chat starts; other MCP clients name a file themselves.
-export const session = { pictures: process.env.OPENCRAFT_PICTURES ? JSON.parse(process.env.OPENCRAFT_PICTURES) : [], cameras: {}, used: null };
+export const session = { pictures: process.env.OPENCRAFT_PICTURES ? JSON.parse(process.env.OPENCRAFT_PICTURES) : [], cameras: {}, read: {}, found: {}, used: null };
 const opened = new Map();
 function picture(n = 1) {
   const f = session.pictures[n - 1];
@@ -127,9 +128,16 @@ export const TOOLS = [
     } },
 
   { name: 'create_build', annotations: WRITE, description: 'Create a build from a spec (see guide). Returns a summary, problems, what a survival player can afford, and a picture to check.',
-    input: { name: z.string(), seed: z.number().int().optional(), palette: z.record(z.string(), z.string()).optional(), components: z.record(z.string(), z.array(op)).optional(), parts: z.array(part).min(1),
+    input: { name: z.string(), seed: z.number().int().optional(), palette: z.record(z.string(), z.string()).optional(), components: z.record(z.string(), z.array(op)).optional(), parts: z.array(part).optional(),
+      use_walls: z.boolean().optional().describe('Start from the walls that measure_picture read block by block. Then parts only holds the rest: roof, door, details'),
       from_picture: z.number().int().optional().describe('Number of the picture this build is made from, usually 1. Leave out for other builds') },
-    run: ({ from_picture, ...spec }) => { if (from_picture) picture(from_picture); return result(store.save(spec), 'south-east', from_picture); } },
+    run: ({ from_picture, use_walls, ...spec }) => {
+      if (from_picture) picture(from_picture);
+      const walls = use_walls && session.read[from_picture || session.used];
+      if (use_walls && !walls) throw new Error('No walls were read yet. Call measure_picture with at least three corners on each wall first.');
+      spec.parts = [...(walls ? [{ name: 'Walls from the picture', ops: walls }] : []), ...(spec.parts || [])];
+      if (!spec.parts.length) throw new Error('Give parts, or use_walls after measuring a picture.');
+      return result(store.save(spec), 'south-east', from_picture); } },
 
   { name: 'look_at_picture', annotations: READ, description: 'See an attached picture, whole or zoomed in, with a ruler in fractions of the whole picture. Zoom in to count blocks and to read exact positions for measure_picture.',
     input: { picture: z.number().int().min(1).optional().describe('Which picture, 1 if left out'), crop: z.array(z.number()).length(4).optional().describe('[left, top, right, bottom] in fractions, such as [0.4, 0.3, 0.6, 0.6]'), path: z.string().optional().describe('Absolute path of a PNG or JPEG file, when the picture was not attached in the app') },
@@ -154,10 +162,12 @@ export const TOOLS = [
     input: { picture: z.number().int().min(1).optional(),
       points: z.array(z.object({ at: z.array(z.number()).length(3).describe('[x, y, z] corner in space. A block at x 5 reaches from 5 to 6'), seen: z.array(z.number()).length(2).describe('[across, down] in fractions of the picture') })).max(24).optional().describe('8 to 12 corners on both visible sides and at different heights. Guess the numbers roughly; corners on the same line must share the same number'),
       fov: z.number().min(10).max(120).optional().describe('Vertical field of view if known. Minecraft uses 70 unless the player changed it'),
+      read_walls: z.array(z.object({ faces: z.enum(['front', 'side']), corners: z.array(z.array(z.number()).length(2)).length(2) })).max(8).optional().describe('Every flat piece of wall you see, also upper floors, wings and gables: front (towards the south) or side, and two opposite corners as seen in the picture, lower one first. The tool finds how deep the wall stands and reads it block by block'),
       walls: z.array(z.object({ x: z.number().optional(), y: z.number().optional(), z: z.number().optional(), across: z.array(z.number()).length(2), up: z.array(z.number()).length(2) })).max(5).optional().describe('More planes to see straight on with the block grid: the plane (z, x or y), the range of the columns (across) and of the rows (up) in blocks'),
       find: z.array(z.object({ what: z.string().optional(), seen: z.array(z.number()).length(2), x: z.number().optional(), y: z.number().optional(), z: z.number().optional() })).max(40).optional().describe('Spots to locate, each with the plane it lies on: z for a south wall face, x for an east or west face, y for the ground or a flat top') },
-    run: ({ picture: n = 1, points, fov, find, walls: ask }) => {
+    run: ({ picture: n = 1, points, fov, find, walls: ask, read_walls: pieces }) => {
       const img = picture(n), aspect = img.w / img.h, out = [], walls = [];
+      let read = null;
       if (points?.length) {
         const pct = v => `${(v * 100).toFixed(1)}%`, look = fov ? orient(img, { fov }) : direction(img), sure = look && look.sure > 0.4 ? look : null;
         const plain = points.length >= 4 ? solveCamera(points, aspect, { fov: fov || sure?.fov }) : null, better = solveSizes(points, aspect, { fov, img, look: sure });
@@ -169,12 +179,29 @@ export const TOOLS = [
           for (const [a, l] of better.changes.entries()) out.push(`- ${'xyz'[a]}: ${l.map(([x, y]) => (x === y ? `${x} stays` : `${x} becomes ${y}`)).join(', ')}`);
           if (better.mirrored) out.push('Your z ran away from the viewer. It must grow towards the south front, so it is turned round above.');
           walls.push(...mainWalls(pts));
+          if (sure && !pieces?.length) read = readFrom(img, use.cam, planesOf(pts), n);
+          delete session.found[n];
         } else out.push(`Your sizes miss the picture by ${pct(plain.error)} of its height${plain.error < 0.008 ? ': good, keep them.' : '.'}`);
         const far = pts.map((p, i) => ({ p, off: use.off[i] })).filter(w => w.off > 0.02).sort((a, b) => b.off - a.off).slice(0, 3);
         for (const w of far) { const [u, v] = project(use.cam, w.p.at, aspect); out.push(`Check [${w.p.at.join(', ')}]: it should be seen at [${u.toFixed(3)}, ${v.toFixed(3)}], you pointed at [${w.p.seen.map(x => x.toFixed(3)).join(', ')}].`); }
         out.push('The camera is known now.');
+        if (read) out.push(read);
+        if (pieces?.length) walls.length = 0; // the letters say it all
       }
       const cam = session.cameras[n];
+      if (pieces?.length) {
+        if (!cam) throw new Error('Give points first, so the camera is known.');
+        const found = session.found[n] ||= [], size = w => (w.across[1] - w.across[0]) * (w.up[1] - w.up[0]);
+        for (const w of pieces) {
+          const axis = w.faces === 'front' ? 'z' : 'x', f = findWall(img, cam, axis, w.corners);
+          if (!f) { out.push(`No wall fits the corners ${JSON.stringify(w.corners)}. Check them.`); continue; }
+          f.up[0] = Math.max(0, f.up[0]);
+          const twin = found.findIndex(o => o.axis === axis && o.value === f.value && o.across[0] < f.across[1] && f.across[0] < o.across[1] && o.up[0] < f.up[1] && f.up[0] < o.up[1]);
+          if (twin < 0) found.push(f); else found[twin] = f;
+        }
+        found.sort((p, q) => size(q) - size(p));
+        const t = readFrom(img, cam, found, n); if (t) out.push(t);
+      }
       if (find?.length) {
         if (!cam) throw new Error('Give points first, so the camera is known.');
         for (const f of find) {
@@ -285,6 +312,15 @@ export function fitBuild(n) {
 
 /** The direction of the camera, worked out once per picture. */
 const looks = new WeakMap(), direction = img => { if (!looks.has(img)) looks.set(img, orient(img)); return looks.get(img); };
+/** Read every wall the corners span, keep it for create_build, and show it as a map of letters. */
+function readFrom(img, cam, walls, n) {
+  delete session.read[n]; if (!walls.length) return null;
+  const all = walls.map(w => ({ axis: w.axis, flat: flatten(img, cam, w.axis, w.value, w.across, w.up, 16) })), reads = readWalls(all); if (!reads) return null;
+  const d = draft(walls, reads, cam.eye); session.read[n] = d.ops;
+  return [`Read block by block (. nothing, ? unclear): ${Object.entries(d.key).map(([c, b]) => `${c} ${b}`).join(', ')}`,
+    ...d.maps.map(m => [`Wall ${m.axis} = ${m.value}, block layer ${m.axis} ${m.at}, ${m.axis === 'x' ? 'z' : 'x'} from ${m.across[0]} to ${m.across[1] - 1}:`, ...m.rows.map((r, j) => `y ${String(m.up[1] - 1 - j).padStart(2)}  ${r}`)].join('\n')),
+    'create_build with use_walls true starts from exactly these walls, so do not write them yourself. Its volumes are closed all round but open on top. Add only what is missing: roofs and ceilings, the door, corrections. More walls: call again with read_walls.'].join('\n');
+}
 /** The largest front and side wall among measured corners, with some room around them. */
 function mainWalls(points) {
   return ['z', 'x'].flatMap(axis => {

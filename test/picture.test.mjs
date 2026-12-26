@@ -6,7 +6,8 @@ import { initItems } from '../src/items.js';
 import { compile } from '../src/build.js';
 import { render } from '../src/render.js';
 import { decode, crop, ruled, subject, sideBySide, outlined, likeness } from '../src/picture.js';
-import { orient, project, solveCamera, solveSizes, locate } from '../src/camera.js';
+import { orient, project, solveCamera, solveSizes, locate, findWall, flatten } from '../src/camera.js';
+import { readWalls, draft } from '../src/walls.js';
 import jpeg from 'jpeg-js';
 import { kindOf } from '../src/steps.js';
 import { findSlots, slotSheets } from '../src/slots.js';
@@ -80,4 +81,13 @@ test('the match number falls when a build gets worse', () => {
   const { spec, camera } = JSON.parse(fs.readFileSync(new URL('./pictures/modern.json', import.meta.url))), good = compile(spec), img = decode(render(good, { camera, width: 1280, height: 720 })), of = b => likeness(img, b, camera, i => kindOf(b, i) === 'build').total;
   const low = structuredClone(spec); low.parts[1].ops = low.parts[1].ops.slice(0, 7); const off = structuredClone(spec); off.palette = {}; off.swap = { white_concrete: 'red_concrete' };
   assert.ok(of(good) > 0.85, `${of(good)}`); assert.ok(of(compile(low)) < of(good) - 0.1); assert.ok(of(compile(off)) < of(good) - 0.05);
+});
+test('two loose corners are enough to find a wall and read its blocks', () => {
+  const { spec, camera } = JSON.parse(fs.readFileSync(new URL('./pictures/modern.json', import.meta.url))), img = decode(render(compile(spec), { camera, width: 1280, height: 720 })), n = noise(0.004);
+  const walls = [['z', 5, [-7, 1, 5], [8, 6, 5]], ['x', -7, [-7, 1, -5], [-7, 6, 5]], ['z', 3, [-3, 6, 3], [8, 10, 3]]].map(([axis, value, ...c]) => { const w = findWall(img, camera, axis, c.map(p => { const [u, v] = project(camera, p, 16 / 9); return [u + n() / 1.78, v + n()]; })); assert.equal(w.value, value, `${axis} ${value}`); return w; });
+  assert.deepEqual([walls[0].across, walls[0].up, walls[2].across], [[-7, 8], [1, 6], [-3, 8]]);
+  const d = draft(walls, readWalls(walls.map(w => ({ axis: w.axis, flat: flatten(img, camera, w.axis, w.value, w.across, w.up, 16) }))), camera.eye), b = compile({ name: 'x', parts: [{ name: 'w', ops: d.ops }] }), names = new Set(b.palette.map(p => p.split('[')[0]));
+  for (const want of ['white_concrete', 'gray_concrete', 'dark_oak_planks']) assert.ok(names.has(want), `${want} in ${[...names]}`);
+  assert.ok([...names].some(x => /blue_stained_glass|cyan_stained_glass/.test(x)));
+  assert.throws(() => compile({ name: 'x', parts: [{ name: 'w', ops: [{ type: 'pattern', axis: 'z', at: 0, from: [0, 1], rows: ['AB'], key: { A: 'stone' } }] }] }), /no block for it/);
 });
