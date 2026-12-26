@@ -6,7 +6,7 @@ import { initItems } from '../src/items.js';
 import { compile } from '../src/build.js';
 import { render } from '../src/render.js';
 import { decode, crop, ruled, subject, sideBySide, outlined, likeness } from '../src/picture.js';
-import { orient, project, solveCamera, solveSizes, locate, findWall, flatten } from '../src/camera.js';
+import { orient, project, solveCamera, solveSizes, locate, findWall, flatten, cameraFromWall, surveyWalls } from '../src/camera.js';
 import { readWalls, draft } from '../src/walls.js';
 import jpeg from 'jpeg-js';
 import { kindOf } from '../src/steps.js';
@@ -90,4 +90,12 @@ test('two loose corners are enough to find a wall and read its blocks', () => {
   for (const want of ['white_concrete', 'gray_concrete', 'dark_oak_planks']) assert.ok(names.has(want), `${want} in ${[...names]}`);
   assert.ok([...names].some(x => /blue_stained_glass|cyan_stained_glass/.test(x)));
   assert.throws(() => compile({ name: 'x', parts: [{ name: 'w', ops: [{ type: 'pattern', axis: 'z', at: 0, from: [0, 1], rows: ['AB'], key: { A: 'stone' } }] }] }), /no block for it/);
+});
+test('one wall pointed at roughly gives the camera, and walls settle each other', () => {
+  const { spec, camera } = JSON.parse(fs.readFileSync(new URL('./pictures/modern.json', import.meta.url))), img = decode(render(compile(spec), { camera, width: 1280, height: 720 })), look = orient(img);
+  const front = [[0.45, 0.595], [0.638, 0.412]]; // what a model really gave; the wall ends at 0.462, 0.616 and 0.666, 0.401
+  const { cam } = cameraFromWall(img, look, front), d = cam.eye.map((x, i) => x - camera.eye[i]);
+  near(cam.eye[2], camera.eye[2] - 5, 0.3, 'distance'); d.forEach(x => near(x, Math.round(x), 0.25, 'the block grid'));
+  const { walls } = surveyWalls(img, cam, [{ faces: 'front', corners: front }, { faces: 'side', corners: [[0.45, 0.595], [0.365, 0.4]] }]), [f, s] = ['z', 'x'].map(a => walls.find(w => w.axis === a));
+  assert.deepEqual([f.across[1] - f.across[0], f.up[1] - f.up[0], s.across[1] - s.across[0]], [15, 5, 10]);
 });

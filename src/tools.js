@@ -15,7 +15,7 @@ import { exportBuild, installToWorld, FORMATS } from './export.js';
 import { findSlots, slotSheets } from './slots.js';
 import { decode, ruled, sideBySide, outlined, gridded, likeness } from './picture.js';
 import { readWalls, planesOf, draft } from './walls.js';
-import { solveCamera, solveSizes, orient, project, locate, flatten, findWall } from './camera.js';
+import { solveCamera, solveSizes, orient, project, locate, flatten, cameraFromWall, surveyWalls } from './camera.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
 
@@ -163,9 +163,10 @@ export const TOOLS = [
       points: z.array(z.object({ at: z.array(z.number()).length(3).describe('[x, y, z] corner in space. A block at x 5 reaches from 5 to 6'), seen: z.array(z.number()).length(2).describe('[across, down] in fractions of the picture') })).max(24).optional().describe('8 to 12 corners on both visible sides and at different heights. Guess the numbers roughly; corners on the same line must share the same number'),
       fov: z.number().min(10).max(120).optional().describe('Vertical field of view if known. Minecraft uses 70 unless the player changed it'),
       read_walls: z.array(z.object({ faces: z.enum(['front', 'side']), corners: z.array(z.array(z.number()).length(2)).length(2) })).max(8).optional().describe('Every flat piece of wall you see, also upper floors, wings and gables: front (towards the south) or side, and two opposite corners as seen in the picture, lower one first. The tool finds how deep the wall stands and reads it block by block'),
+      drop_walls: z.array(z.number().int().min(1)).optional().describe('Numbers of walls that were read wrongly and should not be in the build'),
       walls: z.array(z.object({ x: z.number().optional(), y: z.number().optional(), z: z.number().optional(), across: z.array(z.number()).length(2), up: z.array(z.number()).length(2) })).max(5).optional().describe('More planes to see straight on with the block grid: the plane (z, x or y), the range of the columns (across) and of the rows (up) in blocks'),
       find: z.array(z.object({ what: z.string().optional(), seen: z.array(z.number()).length(2), x: z.number().optional(), y: z.number().optional(), z: z.number().optional() })).max(40).optional().describe('Spots to locate, each with the plane it lies on: z for a south wall face, x for an east or west face, y for the ground or a flat top') },
-    run: ({ picture: n = 1, points, fov, find, walls: ask, read_walls: pieces }) => {
+    run: ({ picture: n = 1, points, fov, find, walls: ask, read_walls: pieces, drop_walls: drop }) => {
       const img = picture(n), aspect = img.w / img.h, out = [], walls = [];
       let read = null;
       if (points?.length) {
@@ -188,19 +189,20 @@ export const TOOLS = [
         if (read) out.push(read);
         if (pieces?.length) walls.length = 0; // the letters say it all
       }
-      const cam = session.cameras[n];
+      let cam = session.cameras[n];
+      if (drop?.length && session.found[n]) { session.found[n] = session.found[n].filter((_, i) => !drop.includes(i + 1)); if (!pieces?.length) { const t = session.found[n].length && readFrom(img, cam, session.found[n], n); out.push(t || 'No walls are left.'); } }
       if (pieces?.length) {
-        if (!cam) throw new Error('Give points first, so the camera is known.');
-        const found = session.found[n] ||= [], size = w => (w.across[1] - w.across[0]) * (w.up[1] - w.up[0]);
-        for (const w of pieces) {
-          const axis = w.faces === 'front' ? 'z' : 'x', f = findWall(img, cam, axis, w.corners);
-          if (!f) { out.push(`No wall fits the corners ${JSON.stringify(w.corners)}. Check them.`); continue; }
-          f.up[0] = Math.max(0, f.up[0]);
-          const twin = found.findIndex(o => o.axis === axis && o.value === f.value && o.across[0] < f.across[1] && f.across[0] < o.across[1] && o.up[0] < f.up[1] && f.up[0] < o.up[1]);
-          if (twin < 0) found.push(f); else found[twin] = f;
+        const fronts = pieces.filter(w => w.faces === 'front'), look = direction(img), area = w => Math.abs((w.corners[0][0] - w.corners[1][0]) * (w.corners[0][1] - w.corners[1][1]));
+        // The largest front wall alone tells where the camera stood, more surely than any numbers somebody guessed.
+        if (!session.found[n]?.length && look?.sure > 0.4 && fronts.length) {
+          const c = cameraFromWall(img, look, [...fronts].sort((p, q) => area(q) - area(p))[0].corners);
+          if (c && c.clear > 2) { cam = session.cameras[n] = c.cam; session.used = n; out.length = 0; out.push('Camera found from the front wall. Its lower left corner is x 0, y 1; the wall stands on z 0, with its blocks at z -1; y 0 is the ground. x grows to the right, z towards the viewer. Use these positions, not the ones you guessed.'); }
         }
-        found.sort((p, q) => size(q) - size(p));
-        const t = readFrom(img, cam, found, n); if (t) out.push(t);
+        if (!cam) throw new Error('The camera is not known. Give points too, or a larger piece of a front wall.');
+        const { walls: found, missing } = surveyWalls(img, cam, pieces, session.found[n]);
+        for (const i of missing) out.push(`No wall fits the corners ${JSON.stringify(pieces[i].corners)}. Check them.`);
+        session.found[n] = found; session.looks = 0;
+        const t = found.length && readFrom(img, cam, found, n); if (t) out.push(t);
       }
       if (find?.length) {
         if (!cam) throw new Error('Give points first, so the camera is known.');
@@ -318,8 +320,8 @@ function readFrom(img, cam, walls, n) {
   const all = walls.map(w => ({ axis: w.axis, flat: flatten(img, cam, w.axis, w.value, w.across, w.up, 16) })), reads = readWalls(all); if (!reads) return null;
   const d = draft(walls, reads, cam.eye); session.read[n] = d.ops;
   return [`Read block by block (. nothing, ? unclear): ${Object.entries(d.key).map(([c, b]) => `${c} ${b}`).join(', ')}`,
-    ...d.maps.map(m => [`Wall ${m.axis} = ${m.value}, block layer ${m.axis} ${m.at}, ${m.axis === 'x' ? 'z' : 'x'} from ${m.across[0]} to ${m.across[1] - 1}:`, ...m.rows.map((r, j) => `y ${String(m.up[1] - 1 - j).padStart(2)}  ${r}`)].join('\n')),
-    'create_build with use_walls true starts from exactly these walls, so do not write them yourself. Its volumes are closed all round but open on top. Add only what is missing: roofs and ceilings, the door, corrections. More walls: call again with read_walls.'].join('\n');
+    ...d.maps.map((m, i) => [`Wall ${i + 1}: ${m.axis} = ${m.value}, block layer ${m.axis} ${m.at}, ${m.axis === 'x' ? 'z' : 'x'} from ${m.across[0]} to ${m.across[1] - 1}:`, ...m.rows.map((r, j) => `y ${String(m.up[1] - 1 - j).padStart(2)}  ${r}`)].join('\n')),
+    'create_build with use_walls true starts from exactly these walls, so do not write them yourself. Its volumes are closed all round but open on top. Add only what is missing: roofs and ceilings, the door, corrections. More walls: call again with read_walls; wrong ones: drop_walls.'].join('\n');
 }
 /** The largest front and side wall among measured corners, with some room around them. */
 function mainWalls(points) {

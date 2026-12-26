@@ -312,6 +312,28 @@ function edgeAt(L, p, q) {
   return top;
 }
 
+const pixel = (L, cam, p, aspect) => { const [x, y, z] = project(cam, p, aspect); return z > 0.3 ? [x * L.w, y * L.h] : null; };
+/** The point in space at a place on a wall. */
+const onWall = (axis, value, p, q) => (axis === 'z' ? [p, q, value] : [value, q, p]);
+
+/** Move the eye until the block grid of these walls, { axis, value, across, up }, lies on the lines in the picture. */
+function settleEye(L, cam, list, aspect) {
+  for (const part of [0.4, 0.25, 0.15]) {
+    const seen = [];
+    for (const { axis, value, across: [p0, p1], up: [q0, q1] } of list) {
+      const look = (from, to) => { const p = pixel(L, cam, from, aspect), q = pixel(L, cam, to, aspect), r = p && q && pixel(L, cam, from.map((y, n) => y + Math.sign(to[n] - y)), aspect); if (!r) return; const hit = besides(L, p, q, Math.max(3, Math.round(Math.hypot(r[0] - p[0], r[1] - p[1]) * part))); if (hit) { const mid = from.map((x, i) => (x + to[i]) / 2), m = pixel(L, cam, mid, aspect); seen.push({ mid, x: m[0] + hit.nx * hit.d, y: m[1] + hit.ny * hit.d, nx: hit.nx, ny: hit.ny, w: hit.strong }); } };
+      for (let p = p0; p <= p1; p++) for (let q = q0; q < q1; q += 3) look(onWall(axis, value, p, q), onWall(axis, value, p, Math.min(q1, q + 3)));
+      for (let q = q0; q <= q1; q++) for (let p = p0; p < p1; p += 4) look(onWall(axis, value, p, q), onWall(axis, value, Math.min(p1, p + 4), q));
+    }
+    if (seen.length < 8) return cam;
+    const gap = e => { const c = { ...cam, eye: e }; return seen.map(o => { const p = pixel(L, c, o.mid, aspect), d = p ? ((p[0] - o.x) * o.nx + (p[1] - o.y) * o.ny) / L.h : 1; return (o.w * d) / Math.sqrt(1 + (d / 0.003) ** 2); }); };
+    const eye = descend(cam.eye, gap, [0, 1, 2], 30).v;
+    if (!eye.every((x, i) => Math.abs(x - cam.eye[i]) < 1.5)) return cam; // ran away: keep what we had
+    cam = { ...cam, eye };
+  }
+  return cam;
+}
+
 /** Nearest whole numbers for a rising list, at least one apart, with one entry fixed at 0. */
 function whole(d, fixed) {
   let paths = [{ w: [], e: 0 }];
@@ -418,24 +440,7 @@ function solve(points, aspect, { img, look, fov } = {}) {
   const exact = solved.map((l, a) => l.map(x => origin[a] + s * (x - l[anchor[a]])));
   if (img && walls.length) {
     const L = layers(img), px = (c, p) => { const [x, y, z] = project(c, p, aspect); return z > 0.3 ? [x * L.w, y * L.h] : null; }, pairs = edgesOf(at);
-    /** Move the eye until the block grid of these walls lies on the lines in the picture. */
-    const align = list => {
-      for (const part of [0.4, 0.25, 0.15]) {
-        const seen = [];
-        for (const g of list) {
-          const b = 2 - g.a, value = sizes[g.a][g.k], put = (p, q) => { const r = [0, 0, 0]; r[g.a] = value; r[b] = p; r[1] = q; return r; };
-          const span = [[b, g.across], [1, g.up]].map(([ax, r]) => r.map(x => origin[ax] + s * (x - solved[ax][anchor[ax]]))), [p0, p1] = span[0].map(Math.round), [q0, q1] = span[1].map(Math.round);
-          const look2 = (from, to) => { const p = px(cam, from), q = px(cam, to); if (!p || !q) return; const block = Math.hypot(...px(cam, from).map((x, i) => x - px(cam, from.map((y, n) => y + Math.sign(to[n] - y)))[i])), hit = besides(L, p, q, Math.max(3, Math.round(block * part))); if (hit) { const mid = from.map((x, i) => (x + to[i]) / 2), m = px(cam, mid); seen.push({ mid, x: m[0] + hit.nx * hit.d, y: m[1] + hit.ny * hit.d, nx: hit.nx, ny: hit.ny, w: hit.strong }); } };
-          for (let p = p0; p <= p1; p++) for (let q = q0; q < q1; q += 3) look2(put(p, q), put(p, Math.min(q1, q + 3)));
-          for (let q = q0; q <= q1; q++) for (let p = p0; p < p1; p += 4) look2(put(p, q), put(Math.min(p1, p + 4), q));
-        }
-        if (seen.length < 8) return;
-        const gap = e => { const c = { ...cam, eye: e }; return seen.map(o => { const p = px(c, o.mid), d = p ? ((p[0] - o.x) * o.nx + (p[1] - o.y) * o.ny) / L.h : 1; return (o.w * d) / Math.sqrt(1 + (d / 0.003) ** 2); }); };
-        const eye = descend(cam.eye, gap, [0, 1, 2], 30).v;
-        if (!eye.every((x, i) => Math.abs(x - cam.eye[i]) < 1.5)) return; // ran away: keep what we had
-        cam = { ...cam, eye };
-      }
-    };
+    const align = list => { cam = settleEye(L, cam, list.map(g => { const [x, y] = [[2 - g.a, g.across], [1, g.up]].map(([ax, r]) => r.map(v => Math.round(origin[ax] + s * (v - solved[ax][anchor[ax]])))); return { axis: 'xyz'[g.a], value: sizes[g.a][g.k], across: x, up: y }; }), aspect); };
     walls.forEach(g => { const n = tries[0].i; g.clear = g.grid[0][n].clear + g.grid[1][n].clear; });
     walls.sort((x, y) => y.clear * Math.sqrt(y.area) - x.clear * Math.sqrt(x.area));
     align(walls.slice(0, 1));
@@ -496,16 +501,89 @@ function solve(points, aspect, { img, look, fov } = {}) {
  * the right plane the block borders fall on whole numbers and so do the corners. near: planes that are likely, from
  * walls already known. Returns { axis, value, across, up, clear } or null.
  */
-export function findWall(img, cam, axis, corners, { near = [], from = -24, to = 24 } = {}) {
+export function findWall(img, cam, axis, corners, { near = [], within } = {}) {
   const aspect = img.w / img.h, a = 'xyz'.indexOf(axis), b = 2 - a, tries = [];
-  for (let value = Math.round(cam.eye[a]) + from; value <= Math.round(cam.eye[a]) + to; value++) {
-    if (Math.abs(value - cam.eye[a]) < 2) continue;
+  for (let value = Math.round(cam.eye[a]) - 40; value <= Math.round(cam.eye[a]) + 40; value++) {
+    if (Math.abs(value - cam.eye[a]) < 2 || (within && (value < within[a][0] || value > within[a][1]))) continue;
     const [p, q] = corners.map(c => locate(cam, c, { [axis]: value }, aspect)); if (!p || !q) continue;
     const raw = [Math.min(p[b], q[b]), Math.max(p[b], q[b]), Math.min(p[1], q[1]), Math.max(p[1], q[1])], r = raw.map(Math.round);
-    if (r[1] - r[0] < 2 || r[3] - r[2] < 2 || r[1] - r[0] > 48 || r[3] - r[2] > 40 || r[2] < -3) continue;
+    if (r[1] - r[0] < 2 || r[3] - r[2] < 2 || r[1] - r[0] > 48 || r[3] - r[2] > 40 || r[2] < -3 || (within && (r[0] < within[b][0] || r[1] > within[b][1]))) continue;
     const g = grids(flatten(img, cam, axis, value, [r[0], r[1]], [r[2], r[3]], 18), [1, 0.83, 0.87, 0.91, 1.09, 1.13, 1.18]), on = d => (Math.min(d[0].at, 1 - d[0].at) < 0.12 ? d[0].clear : 0);
     const loose = raw.reduce((e, x, i) => e + (x - r[i]) ** 2, 0) / 4;
-    tries.push({ axis, value, across: [r[0], r[1]], up: [r[2], r[3]], clear: on(g[0]) + on(g[1]), score: on(g[0]) + on(g[1]) - loose * 8 + (near.includes(value) ? 1.5 : 0) });
+    tries.push({ axis, value, across: [r[0], r[1]], up: [r[2], r[3]], clear: on(g[0]) + on(g[1]), score: on(g[0]) + on(g[1]) - loose * 8 + (near.includes(value) ? 4 : 0) });
   }
   return tries.sort((x, y) => y.score - x.score)[0] || null;
 }
+
+/**
+ * The whole camera from one wall that faces the viewer, given by two loosely pointed opposite corners. How far away it is
+ * follows from the size its blocks have in the picture, so nobody has to count or guess anything. The lower left corner
+ * of the wall becomes x 0, y 1, and the wall stands on z 0.
+ */
+export function cameraFromWall(img, look, corners) {
+  const aspect = img.w / img.h, yaw = look.yaw > 45 ? look.yaw - 90 : look.yaw, unit = { eye: [0, 0, 0], yaw, pitch: look.pitch, fov: look.fov };
+  const [a, b] = corners.map(c => locate(unit, c, { z: -1 }, aspect)); if (!a || !b) return null;
+  const across = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], up = [Math.min(a[1], b[1]), Math.max(a[1], b[1])], tall = up[1] - up[0], guess = tall / 4.5; // most walls are three to ten blocks high
+  if (tall < 0.01 || across[1] - across[0] < 0.01) return null;
+  const scales = Array.from({ length: 420 }, (_, i) => 0.38 * Math.exp((i * Math.log(2.6 / 0.38)) / 419)), total = scales.map(s => -((Math.log(s) / 0.45) ** 2)), views = [0, 0.12].map(m => {
+    const wide = [across[0] - m * tall, across[1] + m * tall], g = grids({ ...flatten(img, unit, 'z', -1, wide, up, 18 / guess), per: 18 }, scales);
+    scales.forEach((_, i) => { total[i] += g[0][i].clear + g[1][i].clear; }); return { wide, g };
+  });
+  const best = total.indexOf(Math.max(...total)), size = guess * scales[best], far = 1 / size, { wide, g } = views[0];
+  const line = (from, at, near) => { const first = from + at * guess; return first + Math.round((near - first) / size) * size; };
+  let cam = { ...unit, eye: [-line(wide[0], g[0][best].at, across[0]) * far, 1 - line(up[0], tall / guess - g[1][best].at, up[0]) * far, far] };
+  const W = Math.max(2, Math.round((across[1] - across[0]) / size)), H = Math.max(2, Math.round(tall / size)), L = layers(img);
+  // Rows of planks look alike, so the height is checked against the strongest level lines: the ground and the top.
+  if (g[1][best].clear < 1.5) {
+    let top = -1, shift = 0;
+    for (let d = -0.8; d <= 0.8; d += 0.05) { const c = { ...cam, eye: [cam.eye[0], cam.eye[1] + d, cam.eye[2]] }; let e = -d * d * 0.3; for (let q = 1; q <= H + 1; q++) { const p = pixel(L, c, [0.2, q, 0], aspect), r = pixel(L, c, [W - 0.2, q, 0], aspect); if (p && r) e += edgeAt(L, p, r); } if (e > top) { top = e; shift = d; } }
+    cam.eye[1] += shift;
+  }
+  cam = settleEye(L, cam, [{ axis: 'z', value: 0, across: [0, W], up: [1, H + 1] }], aspect);
+  return { cam, clear: total[best] };
+}
+
+/** Move the four sides of a wall to where it really ends: the outermost line nearby that is an edge along its whole length. */
+export function trimWall(img, cam, wall) {
+  const L = layersOf(img), aspect = img.w / img.h, w = { ...wall, across: [...wall.across], up: [...wall.up] };
+  const side = (k, q) => { const p = k < 2 ? [onWall(w.axis, w.value, q, w.up[0] + 0.3), onWall(w.axis, w.value, q, w.up[1] - 0.3)] : [onWall(w.axis, w.value, w.across[0] + 0.3, q), onWall(w.axis, w.value, w.across[1] - 0.3, q)], [a, b] = p.map(x => pixel(L, cam, x, aspect)); return a && b ? edgeAt(L, a, b) : 0; };
+  for (let pass = 0; pass < 2; pass++) for (const k of [2, 3, 0, 1]) {
+    const box = k < 2 ? w.across : w.up, now = box[k % 2], out = k % 2 ? 1 : -1, reach = k < 2 ? 3 : 2, list = [];
+    for (let d = -reach; d <= reach; d++) { const q = now + d; if ((k % 2 ? q - box[0] : box[1] - q) < 2) continue; list.push({ q, e: side(k, q) - Math.abs(d) * 0.07, d }); }
+    // Inside a wall there are strong edges too, such as between a post and the planks. Only go there when nothing ends here.
+    if ((list.find(x => !x.d)?.e ?? 0) > 0.18) for (let i = list.length - 1; i >= 0; i--) if (list[i].d * out < 0) list.splice(i, 1);
+    const top = Math.max(...list.map(x => x.e)); if (!(top > 0.2)) continue;
+    box[k % 2] = list.filter(x => x.e >= top * 0.85).sort((x, y) => (y.q - x.q) * out)[0].q;
+  }
+  return w;
+}
+
+/**
+ * Find all pieces of wall, { faces: 'front' or 'side', corners }, that were pointed at. known: walls found earlier.
+ * Walls of one building meet: a side wall stands where a front wall ends, so they settle each other's edges.
+ */
+export function surveyWalls(img, cam, pieces, known = []) {
+  const main = known[0], out = [...known], missing = [];
+  const order = pieces.map((w, i) => ({ ...w, i, area: Math.abs((w.corners[0][0] - w.corners[1][0]) * (w.corners[0][1] - w.corners[1][1])) })).sort((p, q) => (p.faces === q.faces ? q.area - p.area : p.faces === 'front' ? -1 : 1));
+  for (const w of order) {
+    const axis = w.faces === 'front' ? 'z' : 'x', fronts = out.filter(o => o.axis === 'z'), base = main || fronts[0];
+    const within = base && base.axis === 'z' ? [[base.across[0] - 16, base.across[1] + 16], null, [base.value - 34, base.value + 12]] : undefined;
+    const near = axis === 'x' ? fronts.flatMap(f => f.across) : out.filter(o => o.axis === 'x').flatMap(o => o.across);
+    const f = findWall(img, cam, axis, w.corners, { near, within });
+    // A side wall stands at the end of a front wall. One that does not, without a clear grid of its own, was pointed at wrongly.
+    if (!f || (out.length && f.clear < 1.2) || (axis === 'x' && fronts.length && f.clear < 5 && near.every(x => Math.abs(x - f.value) > 2))) { missing.push(w.i); continue; }
+    const t = trimWall(img, cam, f); t.up[0] = Math.max(0, t.up[0]);
+    const twin = out.findIndex(o => o.axis === axis && o.value === t.value && o.across[0] < t.across[1] && t.across[0] < o.across[1] && o.up[0] < t.up[1] && t.up[0] < o.up[1]);
+    if (twin < 0) out.push(t); else out[twin] = t;
+  }
+  for (const s of out.filter(o => o.axis === 'x')) {
+    const f = out.filter(o => o.axis === 'z' && o.up[0] < s.up[1] && s.up[0] < o.up[1]).map(o => ({ o, e: Math.min(...o.across.map(x => Math.abs(x - s.value))) + Math.min(...s.across.map(z => Math.abs(z - o.value))) })).sort((p, q) => p.e - q.e)[0];
+    if (!f || f.e > 4) continue;
+    const end = Math.abs(f.o.across[0] - s.value) <= Math.abs(f.o.across[1] - s.value) ? 0 : 1, close = Math.abs(s.across[0] - f.o.value) <= Math.abs(s.across[1] - f.o.value) ? 0 : 1;
+    f.o.across[end] = s.value; s.across[close] = f.o.value;
+    if (Math.abs(s.up[1] - f.o.up[1]) === 1) s.up[1] = f.o.up[1];
+    if (Math.abs(s.up[0] - f.o.up[0]) <= 1) s.up[0] = f.o.up[0];
+  }
+  return { walls: out.filter(w => w.across[1] - w.across[0] >= 2 && w.up[1] - w.up[0] >= 1), missing };
+}
+const kept = new WeakMap(), layersOf = img => { if (!kept.has(img)) kept.set(img, layers(img)); return kept.get(img); };
