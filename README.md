@@ -1,6 +1,8 @@
 <div align="center">
 
-# OpenCraft
+<img src="docs/images/banner.png" width="100%" alt="OpenCraft, written in blocks on a floating island">
+
+### Pictures and words in. Minecraft builds out.
 
 **Turn a sentence, a blueprint or a screenshot into a Minecraft build you can take apart, simulate and follow block by block.**
 
@@ -8,6 +10,8 @@
 ![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
 ![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-reads-a-picture) · [Supported AI](#supported-ai) · [Accuracy](#accuracy-and-limits)
 
 English · [한국어](README.ko.md)
 

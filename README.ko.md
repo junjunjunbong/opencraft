@@ -1,6 +1,8 @@
 <div align="center">
 
-# OpenCraft
+<img src="docs/images/banner.png" width="100%" alt="떠 있는 섬 위에 블록으로 쓴 OpenCraft">
+
+### 사진과 말을 넣으면, 마인크래프트 건축물이 나옵니다
 
 **말, 설계도, 캡처 한 장을 마인크래프트 건축물로 바꿉니다. 뜯어보고, 미리 지어보고, 블록 하나씩 따라 지을 수 있습니다.**
 
@@ -8,6 +10,8 @@
 ![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
 ![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[시작하기](#시작하기) · [할 수 있는 일](#할-수-있는-일) · [사진을 읽는 방법](#사진을-읽는-방법) · [연결할 수 있는 AI](#연결할-수-있는-ai) · [정확도](#정확도와-한계)
 
 [English](README.md) · 한국어
 
