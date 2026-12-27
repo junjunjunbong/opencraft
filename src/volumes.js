@@ -50,8 +50,11 @@ export function stage(img, cam, bodies, size = 9000) {
   }
   const lo = [0, 1, 2].map(k => Math.min(...bodies.map(b => [b.x, b.y, b.z][k][0]))), hi = [0, 1, 2].map(k => Math.max(...bodies.map(b => [b.x, b.y, b.z][k][1])));
   const from = [lo[0] - 8, lo[1] - 2, lo[2] - 28], dim = [hi[0] - lo[0] + 16, Math.min(TALL, hi[1] - lo[1] + 24), hi[2] - lo[2] + 34];
-  return { img, cam, box, w: small.w, h: small.h, n, rgb: small.rgb, dirs, away, from, dim, cell: new Uint8Array(dim[0] * dim[1] * dim[2]), shape: new Uint8Array(dim[0] * dim[1] * dim[2]), seen: new Uint8Array(n) };
+  const skip = new Uint8Array(n); for (let o = 0; o < n; o++) if (leafy(small.rgb[o * 3], small.rgb[o * 3 + 1], small.rgb[o * 3 + 2])) skip[o] = 1;
+  return { img, cam, box, w: small.w, h: small.h, n, skip, rgb: small.rgb, dirs, away, from, dim, cell: new Uint8Array(dim[0] * dim[1] * dim[2]), shape: new Uint8Array(dim[0] * dim[1] * dim[2]), seen: new Uint8Array(n) };
 }
+/** Leaves of a tree: green, and clearly darker than a meadow. They say nothing about what is behind them. */
+export const leafy = (r, g, b) => g > r * 1.14 && g > b * 1.28 && r * 0.35 + g * 0.45 + b * 0.2 < 112;
 /** Difference between two colours, 1 when they have nothing in common. */
 export const apart = (a, i, b, j) => { const r = a[i] - b[j], g = a[i + 1] - b[j + 1], c = a[i + 2] - b[j + 2]; return Math.min(1, Math.sqrt(r * r + g * g + c * c) / 62); };
 
@@ -101,8 +104,8 @@ export function cast(S, dx, dy, dz, stop) {
  */
 export function misfit(S, bodies, keep) {
   build(S, bodies);
-  const { n, dirs, rgb, away, seen } = S, kinds = (bodies.length * 2 + 1) * 3, count = new Int32Array(kinds), hist = new Int32Array(kinds * 512), mid = new Float32Array(kinds * 9).fill(-999), left = new Uint8Array(n);
-  for (let o = 0; o < n; o++) { const c = cast(S, dirs[o * 3], dirs[o * 3 + 1], dirs[o * 3 + 2]); seen[o] = c; left[o] = c ? 1 : 0; if (c) count[c]++; }
+  const { n, dirs, rgb, away, seen, skip } = S, kinds = (bodies.length * 2 + 1) * 3, count = new Int32Array(kinds), hist = new Int32Array(kinds * 512), mid = new Float32Array(kinds * 9).fill(-999), left = new Uint8Array(n);
+  for (let o = 0; o < n; o++) { const c = cast(S, dirs[o * 3], dirs[o * 3 + 1], dirs[o * 3 + 2]); seen[o] = c; left[o] = c && !skip[o] ? 1 : 0; if (left[o]) count[c]++; }
   let e = 0;
   const bin = o => ((rgb[o * 3] >> 5) << 6) | ((rgb[o * 3 + 1] >> 5) << 3) | (rgb[o * 3 + 2] >> 5), rows = [0, 1, 2];
   for (const r of rows) {
@@ -119,6 +122,7 @@ export function misfit(S, bodies, keep) {
     for (let o = 0; o < n; o++) if (left[o] && apart(rgb, o * 3, mid, seen[o] * 9 + r * 3) < 0.6) left[o] = 0;
   }
   for (let o = 0; o < n; o++) {
+    if (skip[o]) continue;
     const c = seen[o]; if (!c) { e += away[o]; continue; }
     let d = 1; for (const r of rows) d = Math.min(d, r ? 0.35 + apart(rgb, o * 3, mid, c * 9 + r * 3) * 0.65 : apart(rgb, o * 3, mid, c * 9));
     e += Math.max(d, 0.75 * (1 - away[o]));
@@ -141,11 +145,25 @@ export function fitBodies(img, cam, fronts, { free = true, quick = false } = {})
   const carries = fronts.map((f, i) => fronts.some((g, k) => k !== i && Math.abs(g.up[0] - f.up[1]) <= 1 && Math.min(f.across[1], g.across[1]) - Math.max(f.across[0], g.across[0]) >= (f.across[1] - f.across[0]) * 0.5));
   const rough = stage(img, cam, bodies, 4500), exact = stage(img, cam, bodies); let S = rough;
   const order = bodies.map((b, i) => i).sort((p, q) => size(bodies[q]) - size(bodies[p]));
+  // Parts of one building touch: side by side, one in front of the other, or one on top. Neither a gap nor an overlap is usual.
+  const apartFrom = (b, o) => {
+    const over = (p, q) => Math.min(p[1], q[1]) - Math.max(p[0], q[0]), up = over(b.y, o.y); if (up <= 0) return over(b.x, o.x) > 0 && over(b.z, o.z) > 0 ? Math.min(Math.abs(b.y[0] - o.y[1]), Math.abs(o.y[0] - b.y[1])) : 9;
+    const x = over(b.x, o.x), z = over(b.z, o.z); return x > 0 && z > 0 ? Math.min(x, z) : Math.max(0, -x) + Math.max(0, -z);
+  };
+  const usualDepth = b => { const d = Math.abs(b.z[1] - b.z[0] - Math.max(4, Math.min(9, b.x[1] - b.x[0]))); return d * 0.6 + Math.max(0, d - 4) * 2; };
+  // An upper floor usually lines up with the one below on some side.
+  const inLine = (list, i) => { const b = list[i], o = list.find((o, k) => k !== i && Math.abs(b.y[0] - o.y[1]) <= 1 && apartFrom(b, o) <= 1); return o ? 4 * (3 - (b.x[0] === o.x[0]) - (b.x[1] === o.x[1]) - (b.z[0] === o.z[0])) : 0; };
+  const joined = (list, i) => (list.length < 2 || i === order[0] ? 0 : Math.min(3, ...list.map((o, k) => (k === i ? 9 : apartFrom(list[i], o)))) * 14);
+  // The ends of a wall were pointed at and measured. They may be off by as much as a finger is wide, not by more.
+  const slack = fronts.map(f => { const [p, q] = [0, 1].map(y => project(cam, [(f.across[0] + f.across[1]) / 2, f.up[0] + y, f.value], img.w / img.h)); return 1 + Math.min(2, Math.ceil(0.02 / Math.max(0.004, Math.abs(p[1] - q[1])))); });
+  // An end that disappears behind something nearer can be anywhere.
+  const hidden = fronts.map((f, i) => [f.across[0] - 1, f.across[1]].map(x => fronts.some((g, k) => k !== i && g.value > f.value && x >= g.across[0] - 1 && x <= g.across[1] && g.up[1] > f.up[0] && g.up[0] < f.up[1])));
+  const strayed = (b, i) => { const f = fronts[i], over = (d, free) => Math.max(0, Math.abs(d) - free); return ((hidden[i][0] ? 0 : over(b.x[0] - f.across[0], slack[i])) + (hidden[i][1] ? 0 : over(b.x[1] - f.across[1], slack[i])) + over(b.y[1] - f.up[1], slack[i]) + over(b.y[0] - f.up[0], slack[i])) * (f.weak ? 6 : 40) + (i === order[0] ? 0 : Math.max(0, bodies[order[0]].y[0] - b.y[0]) * 40); };
   const worth = list => misfit(S, list) + list.reduce((a, b, i) => a + (b.roof.style === 'none' ? 0 : 6) + b.roof.over * 2 + b.roof.steep * 6 + (fronts[i].depth ? Math.min(3, Math.abs(b.z[1] - b.z[0] - fronts[i].depth)) * 4 : 0) + (Math.abs(b.x[0] - fronts[i].across[0]) + Math.abs(b.x[1] - fronts[i].across[1]) + Math.abs(b.y[1] - fronts[i].up[1]) + Math.abs(b.y[0] - fronts[i].up[0]) * 4 + Math.abs(b.z[1] - fronts[i].value)) * (fronts[i].weak ? 0.5 : 3) + (fronts[i].firm ? (Math.abs(b.x[0] - fronts[i].across[0]) + Math.abs(b.x[1] - fronts[i].across[1])) * 40 : 0)
     // Everything stands on the ground or on top of something else.
     + Math.min(3, ...list.map((o, k) => (k === i ? Math.abs(b.y[0] - Math.min(...list.map(q => q.y[0]))) : Math.abs(b.y[0] - o.y[1])))) * 25
-    // Where the picture does not show how far back a body goes: about as far as usual, and flush with its neighbour.
-    + Math.abs(b.z[1] - b.z[0] - 8) * 0.25 + Math.min(4, ...list.map((o, k) => (k === i || o.y[1] < b.y[0] || b.y[1] < o.y[0] ? 4 : Math.abs(o.z[0] - b.z[0])))) * 0.4, 0) * (S.n / exact.n);
+    // Where the picture does not show how far back a body goes: about as far as it is wide, and flush with its neighbour.
+    + usualDepth(b) + Math.min(4, ...list.map((o, k) => (k === i || o.y[1] < b.y[0] || b.y[1] < o.y[0] ? 4 : Math.abs(o.z[0] - b.z[0])))) * 0.4 + joined(list, i) + inLine(list, i) + strayed(b, i), 0) * (S.n / exact.n);
   const swap = (list, i, b) => list.map((o, k) => (k === i ? b : o));
   // The same patch of the picture on a plane further forward or back: everything about it grows or shrinks along.
   const slide = (c, d) => { const aspect = img.w / img.h, z = c.z[1] + d, [p, q] = [[c.x[0], c.y[1], c.z[1]], [c.x[1], c.y[1], c.z[1]]].map(o => { const [u, v] = project(cam, o, aspect); return locate(cam, [u, v], { z }, aspect); }); if (!p || !q) return; c.x = [Math.round(p[0]), Math.round(q[0])]; c.y[1] = Math.max(c.y[0] + 1, Math.round((p[1] + q[1]) / 2)); c.z = [c.z[0] + d, z]; };
@@ -194,14 +212,14 @@ const size = b => (b.x[1] - b.x[0]) * (b.y[1] - b.y[0]);
 
 /**
  * The camera from the largest front wall. When its block grid is too faint to tell the size of a block for sure, the
- * building is put up once for every likely size, and the one that looks most like the picture is taken. second: take the
- * size whose grid is second clearest instead, for when several tries go on at once.
+ * building is put up once for every likely size, and the one that looks most like the picture is taken. rank: take the
+ * size with the clearest grid (0), the second clearest (1) and so on instead, for when several tries go on at once.
  */
-export function pickCamera(img, look, main, pieces, second = false) {
-  if (second) { const l = (camerasFromWall(img, look, main, 6) || []).filter(c => c.clear > 0.4); return l[1] || l[0] || null; }
+export function pickCamera(img, look, main, pieces, rank) {
+  if (rank !== undefined) { const l = (camerasFromWall(img, look, main, 6) || []).filter(c => c.clear > 0.4); return l[rank] || l[0] || null; }
   const all = (camerasFromWall(img, look, main) || []).filter(c => c.clear > 0.4), fronts = [{ faces: 'front', corners: main }, ...pieces.filter(p => p.faces === 'front' && p.corners !== main)];
   if (all.length < 2) return all[0] || null;
-  return all.map(c => { const s = surveyWalls(img, c.cam, fronts, [], { fronts: 'loose' }), walls = s.walls.filter(w => w.axis === 'z'); return { c, e: walls.length ? fitBodies(img, s.cam, walls, { quick: true }).e * 100 - c.clear * 1.5 : 99 }; }).sort((p, q) => p.e - q.e)[0].c;
+  return all.map(c => { const s = surveyWalls(img, c.cam, fronts, [], { fronts: 'loose', placed: true }), walls = s.walls.filter(w => w.axis === 'z'); return { c, e: walls.length ? fitBodies(img, s.cam, walls, { quick: true }).e * 100 - c.clear * 1.5 : 99 }; }).sort((p, q) => p.e - q.e)[0].c;
 }
 
 /**

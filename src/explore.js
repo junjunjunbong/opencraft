@@ -5,6 +5,8 @@ import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 
 const LIMIT = 150000;
+// Which likely block size a try starts from: mostly the clearest one. Where none is given, a quick comparison decides.
+const RANKS = [0, 1, 0, undefined, 0, 1, 0, 2];
 /** The same corners, moved by up to about a hundredth and a half of the picture. The first try leaves them alone. */
 function moved(pieces, k) {
   let s = k * 7919 + 3; const next = () => { s = (s * 16807) % 2147483647; return (s / 2147483647 - 0.5) * 0.03; }; next(); next();
@@ -19,7 +21,7 @@ export async function explore(file, pieces, { tries = 8, at = Math.max(1, Math.m
       const begun = Date.now(); let next = 0, open = tries;
       const start = () => {
         if (closed || next >= tries) return;
-        const k = next++, w = workers[k] = new Worker(new URL('./explore-worker.js', import.meta.url), { workerData: { file, pieces: moved(pieces, k), second: k % 2 === 1 } }); let over = false;
+        const k = next++, w = workers[k] = new Worker(new URL('./explore-worker.js', import.meta.url), { workerData: { file, pieces: moved(pieces, k), rank: RANKS[k % RANKS.length] } }); let over = false;
         const end = m => {
           if (over) return; over = true; open--;
           if (m?.error) error ||= m.error; else if (m) done.push({ score: m.score, k });

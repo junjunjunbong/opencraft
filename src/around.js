@@ -1,7 +1,7 @@
 // What stands on the bodies of a building and lies around them: chimneys, railings on open terraces, and the land with its
 // paths and pools. Found the same way as the bodies: put a guess where it could be and keep it when it explains the picture.
 import { block } from './blocks.js';
-import { tileFor } from './textures.js';
+import { tileFor, draw } from './textures.js';
 import { compile } from './build.js';
 import { render } from './render.js';
 import { crop } from './picture.js';
@@ -157,13 +157,57 @@ export function railings(img, cam, parts, bodies, clean = () => parts) {
   return out;
 }
 
-const DOORS = ['oak_door', 'spruce_door', 'birch_door', 'dark_oak_door', 'jungle_door', 'acacia_door', 'iron_door'];
+const DOORS = ['oak', 'spruce', 'birch', 'dark_oak', 'jungle', 'acacia', 'mangrove', 'cherry', 'iron'];
+let leaves = null;
+/** Both halves of every door as small pictures, 16 wide and 32 high. */
+const doorPictures = () => (leaves ||= DOORS.flatMap(wood => { try { const px = new Float32Array(16 * 32 * 3); for (const [k, half] of ['upper', 'lower'].entries()) { const t = draw(tileFor(block(`${wood}_door[half=${half},facing=north]`), 'front')); for (let o = 0; o < 256; o++) for (let c = 0; c < 3; c++) px[(k * 256 + o) * 3 + c] = t[o * 4 + c]; } return [{ block: `${wood}_door`, px }]; } catch { return []; } }));
+
+/**
+ * The likeliest door. Every wall that stands on the ground is laid flat; there a door is two cells on top of each other that
+ * differ from the wall around them and look like a door. Works in the plane of the wall, so a camera that is a little off
+ * does no harm. Returns { at, facing, block } or null.
+ */
+export function findDoor(img, cam, walls, reads, bodies) {
+  const own = bodies.filter(b => !b.chimney), low = Math.min(...own.map(b => b.y[0])), P = 16, pics = doorPictures(); let best = null;
+  walls.forEach((w, n) => {
+    const body = bodies[w.body]; if (!body || body.chimney || body.y[0] !== low) return;
+    const W = w.across[1] - w.across[0], H = w.up[1] - w.up[0], M = 5, flat = flatten(img, cam, w.axis, w.value, [w.across[0] - 1, w.across[1] + 1], [w.up[0] - 1, w.up[1] + 1], P), seen = (i, j) => !w.mask || w.mask[j * W + i], glass = (i, j) => /glass/.test(reads[n].rows[j]?.[i]?.name || '');
+    /** The two cells whose lower one is column i, moved by a few pixels, as colours. */
+    const patch = (i, j, dx = 0, dy = 0) => { const out = new Float32Array(P * 2 * P * 3); for (let y = 0; y < 2 * P; y++) for (let x = 0; x < P; x++) { const o = ((j * P + y + dy) * flat.w + (i + 1) * P + x + dx) * 3; for (let c = 0; c < 3; c++) out[(y * P + x) * 3 + c] = flat.f[o + c]; } return out; };
+    for (const y of [low, low + 1]) {
+      const j = w.up[1] - 1 - y, all = []; if (j < 1) continue;
+      for (let i = 0; i < W; i++) if (seen(i, j) && seen(i, j - 1) && !glass(i, j)) all.push({ i, p: patch(i, j) });
+      if (all.length < 3) continue;
+      // What the wall itself looks like here: the middle of all columns, pixel by pixel.
+      const plain = new Float32Array(P * 2 * P * 3), l = []; for (let o = 0; o < plain.length; o++) { l.length = 0; for (const a of all) if (Number.isFinite(a.p[o])) l.push(a.p[o]); l.sort((a, b) => a - b); plain[o] = l[l.length >> 1] ?? 0; }
+      const off = (p, q, gain, from, to) => { let e = 0, k = 0; for (let o = from; o < to; o++) { const v = p[o]; if (!Number.isFinite(v)) continue; e += Math.min(70, Math.abs(v - q[o] * gain)); k++; } return k > (to - from) * 0.7 ? e / k : 99; }, half = P * P * 3;
+      const usual = all.map(a => off(a.p, plain, 1, 0, 2 * half)).sort((a, b) => a - b)[all.length >> 1];
+      for (const { i } of all) {
+        if (i === 0 || i === W - 1) continue; const own = patch(i, j), upper = off(own, plain, 1, 0, half), lower = off(own, plain, 1, half, 2 * half); if (Math.min(upper, lower) < Math.max(4, usual * 1.15)) continue;
+        // Beside a door comes wall, except where two doors stand together, and above it as well.
+        const next = [i - 1, i + 1].map(c => { const a = all.find(a => a.i === c); return a ? off(a.p, plain, 1, 0, 2 * half) : 0; }); if (next.every(v => v > (upper + lower) * 0.4)) continue;
+        for (let dy = -M; dy <= M; dy += 1) for (let dx = -M; dx <= M; dx += 1) {
+          const p = patch(i, j, dx, dy), wall = off(p, plain, 1, 0, 2 * half);
+          for (const t of pics) {
+            let a = 0, b = 0; for (let o = 0; o < p.length; o += 3) if (Number.isFinite(p[o])) { a += p[o] * t.px[o] + p[o + 1] * t.px[o + 1] + p[o + 2] * t.px[o + 2]; b += t.px[o] ** 2 + t.px[o + 1] ** 2 + t.px[o + 2] ** 2; }
+            const light = Math.max(0.3, Math.min(1.25, a / b)), e = off(p, t.px, light, 0, 2 * half), gain = wall - e - (Math.abs(dx) + Math.abs(dy)) * 0.25; if (gain > (best?.gain ?? 0)) best = { gain, e, i, y, w, t: t.block };
+          }
+        }
+      }
+    }
+  });
+  // On houses with a known answer true doors stay below 16.4 and everything else begins at 18.
+  if (!best || best.e > 17.2 || best.gain < 12) return null;
+  const { w, i, y } = best, out = cam.eye['xyz'.indexOf(w.axis)] > w.value ? 1 : -1, layer = out > 0 ? w.value - 1 : w.value, c = w.across[0] + i;
+  return { at: w.axis === 'z' ? [c, y, layer] : [layer, y, c], facing: w.axis === 'z' ? (out > 0 ? 'south' : 'north') : out > 0 ? 'east' : 'west', block: best.t };
+}
+
 /**
  * Doors and small windows. walls and reads: what was read, with the body of each wall in bodies. Every spot that differs
- * from its wall is tried as glass or as a door. Returns { doors: [{ at, facing, block }], windows: [{ at: [cells], block }] }.
+ * from its wall is tried as glass. Returns { doors: [{ at, facing, block }], windows: [{ at: [cells], block }] }.
  */
 export function openings(img, cam, parts, walls, reads, bodies) {
-  const low = Math.min(...bodies.map(b => b.y[0])), panes = [], ways = [];
+  const panes = [];
   walls.forEach((w, n) => {
     const body = bodies[w.body]; if (!body || body.chimney) return;
     const { rows, kinds } = reads[n], H = rows.length, W = rows[0].length, main = kinds.filter(k => !/glass/.test(k.name)).map(k => k.name)[0], at = (i, j) => rows[j]?.[i], odd = (i, j) => { const k = at(i, j); return k && !/glass/.test(k.name) && (k.name !== main || k.sure < 0.35); };
@@ -176,22 +220,13 @@ export function openings(img, cam, parts, walls, reads, bodies) {
       while (q.length) { const [a, b] = q.pop(); l.push([a, b]); for (const [c, d] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const A = a + c, B = b + d; if (A > 0 && A < W - 1 && B >= 0 && B < H && !band[B] && !seen.has(B * W + A) && odd(A, B)) { seen.add(B * W + A); q.push([A, B]); } } }
       if (l.length <= 6 && l.some(([, b]) => w.up[1] - 1 - b > body.y[0])) panes.push({ cells: l.map(([a, b]) => place(a, b)), mid: face(place(l.reduce((s, c) => s + c[0], 0) / l.length, l.reduce((s, c) => s + c[1], 0) / l.length)) });
     }
-    if (body.y[0] !== low) return;
-    for (const y of [low, low + 1]) { const j = w.up[1] - 1 - y; for (let i = 1; i < W - 1; i++) if (at(i, j) && at(i, j - 1) && !/glass/.test(at(i, j).name)) ways.push({ at: place(i, j), y, turn: i % 2, facing, mid: face(place(i, j)).map((v, k) => (k === 1 ? v + 0.5 : v)) }); }
   });
-  const { draw, compare, per } = tryout(img, cam, true), windows = []; let before = panes.length || ways.length ? draw(parts) : null;
+  const windows = [];
   if (panes.length) {
+    const { draw, compare, per } = tryout(img, cam, true), before = draw(parts);
     const all = ['glass_pane', 'glass'].map(block => per(compare(before, [...parts, { name: 'try', ops: [{ type: 'set', at: panes.flatMap(p => p.cells), block }] }]), panes.map(p => p.mid)));
     panes.forEach((p, i) => { const k = all[0][i].gain >= all[1][i].gain ? 0 : 1; if (fits(all[k][i], 8, 5, 0.6)) windows.push({ at: p.cells, block: ['glass_pane', 'glass'][k] }); });
-    if (windows.length) { parts = [...parts, { name: 'windows', ops: windows.map(p => ({ type: 'set', ...p })) }]; before = draw(parts); }
   }
-  // One door, or none. First doors everywhere, every other block so that they do not touch, then the likeliest spots alone.
-  const set = (p, block) => ({ type: 'door', at: p.at, facing: p.facing, block }), door = (p, block) => ({ name: 'door', ops: [set(p, block)] }), ranked = []; let best = null;
-  for (const y of [low, low + 1]) for (const turn of [0, 1]) for (const block of ['oak_door', 'dark_oak_door']) {
-    const list = ways.filter(p => p.y === y && p.turn === turn); if (!list.length) continue;
-    per(compare(before, [...parts, { name: 'doors', ops: list.map(p => set(p, block)) }]), list.map(p => p.mid)).forEach((s, i) => { if (s.n >= 8 && s.gain > 0) ranked.push({ p: list[i], block, gain: s.gain }); });
-  }
-  for (const { p, block } of ranked.sort((a, b) => b.gain - a.gain).slice(0, 5)) { const s = total(compare(before, [...parts, door(p, block)])); if (s.n >= 12 && s.gain > (best?.gain || 0)) best = { gain: s.gain, p, block, s }; }
-  if (best) for (const block of DOORS) { const s = total(compare(before, [...parts, door(best.p, block)])); if (s.gain > best.gain) best = { ...best, gain: s.gain, block, s }; }
-  return { windows, doors: best && fits(best.s, 12) ? [{ at: best.p.at, facing: best.p.facing, block: best.block }] : [] };
+  const door = findDoor(img, cam, walls, reads, bodies);
+  return { windows, doors: door ? [door] : [] };
 }

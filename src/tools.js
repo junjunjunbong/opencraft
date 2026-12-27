@@ -17,8 +17,9 @@ import { decode, ruled, sideBySide, outlined, gridded, likeness } from './pictur
 import { readWalls, planesOf, draft } from './walls.js';
 import { solveCamera, solveSizes, orient, project, locate, flatten, surveyWalls, splitAtCorner, facingOf } from './camera.js';
 import { fitBodies, seenOf, pickCamera } from './volumes.js';
-import { chimneys, land, railings, openings } from './around.js';
+import { chimneys, land, railings, openings, findDoor } from './around.js';
 import { explore } from './explore.js';
+import { inDaylight } from './light.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
 
@@ -79,7 +80,7 @@ function over(b, n, box, wide) {
 }
 /** Tell the AI in a number whether a change helped, and where to go back to when it did not. */
 function judge(b, n) {
-  const f = likeness(picture(n), b.build, session.cameras[n], buildOnly(b.build)); if (!f) return 'The build cannot be seen from the spot of the picture. Check its position.';
+  const f = likeness(inDaylight(picture(n)), b.build, session.cameras[n], buildOnly(b.build)); if (!f) return 'The build cannot be seen from the spot of the picture. Check its position.';
   const now = Math.round(f.total * 100), before = Object.entries(store.match(b.id)).sort((x, y) => y[1] - x[1])[0], worse = before && before[1] > now + 1;
   store.match(b.id, b.version, now);
   // Models like to go on polishing. Each round costs a minute or more and hardly ever helps after the first.
@@ -193,7 +194,7 @@ export const TOOLS = [
       walls: z.array(z.object({ x: z.number().optional(), y: z.number().optional(), z: z.number().optional(), across: z.array(z.number()).length(2), up: z.array(z.number()).length(2) })).max(5).optional().describe('More planes to see straight on with the block grid: the plane (z, x or y), the range of the columns (across) and of the rows (up) in blocks'),
       find: z.array(z.object({ what: z.string().optional(), seen: z.array(z.number()).length(2), x: z.number().optional(), y: z.number().optional(), z: z.number().optional() })).max(40).optional().describe('Spots to locate, each with the plane it lies on: z for a south wall face, x for an east or west face, y for the ground or a flat top') },
     run: ({ picture: n = 1, points, fov, find, walls: ask, read_walls: pieces, drop_walls: drop }) => {
-      const img = picture(n), aspect = img.w / img.h, out = [], walls = [];
+      const img = inDaylight(picture(n)), aspect = img.w / img.h, out = [], walls = [];
       let read = null;
       if (points?.length) {
         const pct = v => `${(v * 100).toFixed(1)}%`, look = fov ? orient(img, { fov }) : direction(img), sure = look && look.sure > 0.4 ? look : null;
@@ -226,13 +227,14 @@ export const TOOLS = [
           pieces = [...pieces.flatMap((w, i) => (cut[i] ? [{ faces: 'front', corners: cut[i].front }] : w.faces === 'side' && sides.some(s => over(s, w.corners)) ? [] : [w])), ...sides.map(corners => ({ faces: 'side', corners }))];
         }
         const fronts = pieces.filter(w => w.faces === 'front');
+        let placed = false;
         // The largest front wall alone tells where the camera stood, more surely than any numbers somebody guessed.
         if (!session.found[n]?.length && look?.sure > 0.4 && fronts.length) {
-          const c = pickCamera(img, look, [...fronts].sort((p, q) => area(q) - area(p))[0].corners, pieces, session.second);
-          if (c) { cam = session.cameras[n] = c.cam; session.used = n; out.length = 0; out.push('Camera found from the front wall. Its lower left corner is x 0, y 1; the wall stands on z 0, with its blocks at z -1; y 0 is the ground. x grows to the right, z towards the viewer. Use these positions, not the ones you guessed.'); }
+          const c = pickCamera(img, look, [...fronts].sort((p, q) => area(q) - area(p))[0].corners, pieces, session.rank);
+          if (c) { placed = true; cam = session.cameras[n] = c.cam; session.used = n; out.length = 0; out.push('Camera found from the front wall. Its lower left corner is x 0, y 1; the wall stands on z 0, with its blocks at z -1; y 0 is the ground. x grows to the right, z towards the viewer. Use these positions, not the ones you guessed.'); }
         }
         if (!cam) throw new Error('The camera is not known. Give points too, or a larger piece of a front wall.');
-        const { walls: found, missing, cam: moved } = surveyWalls(img, cam, pieces, session.found[n], { fronts: 'loose' });
+        const { walls: found, missing, cam: moved } = surveyWalls(img, cam, pieces, session.found[n], { fronts: 'loose', placed });
         cam = session.cameras[n] = moved;
         for (const i of missing) out.push(`No wall fits the corners ${JSON.stringify(pieces[i].corners)}. Check them.`);
         session.found[n] = found; session.looks = 0;
@@ -386,6 +388,7 @@ function describe(img, n, { fit, cam, kept, rest, facing, bare, retry }) {
     if (odd) return retry(better);
   }
   let d = draft(list, reads, cam.eye, bodies, roofs);
+  if (bare) { const door = findDoor(img, cam, list, reads, bodies); session.trust = { door: door && door.at[1] === Math.min(...bodies.map(b => b.y[0])) }; }
   const ground = around ? [{ name: 'Land', kind: 'terrain', ops: around.ops }] : [], rails = bodies.length && !bare ? railings(img, cam, [...ground, ...d.parts], bodies, y => [...ground, ...draft(list, reads.map((r, i) => ({ ...r, rows: r.rows.map((row, j) => (list[i].body !== undefined && list[i].up[0] === y && list[i].up[1] - 1 - j === y ? row.map(() => null) : row)) })), cam.eye, bodies, roofs).parts]) : [];
   if (rails.length) {
     // What was read through a railing is not to be trusted.

@@ -523,9 +523,9 @@ export function findWall(img, cam, axis, corners, { near = [], within, home } = 
 export function camerasFromWall(img, look, corners, slack = 2.2) {
   const aspect = img.w / img.h, yaw = turned(look), unit = { eye: [0, 0, 0], yaw, pitch: look.pitch, fov: look.fov };
   const [a, b] = corners.map(c => locate(unit, c, { z: -1 }, aspect)); if (!a || !b) return null;
-  const across = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], up = [Math.min(a[1], b[1]), Math.max(a[1], b[1])], tall = up[1] - up[0], guess = tall / 4.5; // most walls are three to ten blocks high
+  const across = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], up = [Math.min(a[1], b[1]), Math.max(a[1], b[1])], tall = up[1] - up[0], guess = Math.sqrt(tall * (across[1] - across[0])) / 7; // whether a low house or a slim tower, most walls have about fifty blocks
   if (tall < 0.01 || across[1] - across[0] < 0.01) return null;
-  const scales = Array.from({ length: 420 }, (_, i) => 0.38 * Math.exp((i * Math.log(2.6 / 0.38)) / 419)), total = scales.map(s => -((Math.log(s) / 0.45) ** 2)), views = [0, 0.12].map(m => {
+  const scales = Array.from({ length: 420 }, (_, i) => 0.38 * Math.exp((i * Math.log(2.6 / 0.38)) / 419)), total = scales.map(s => -((Math.log(s) / 0.38) ** 2)), views = [0, 0.12].map(m => {
     const wide = [across[0] - m * tall, across[1] + m * tall], g = grids({ ...flatten(img, unit, 'z', -1, wide, up, 18 / guess), per: 18 }, scales);
     scales.forEach((_, i) => { total[i] += g[0][i].clear + g[1][i].clear; }); return { wide, g };
   });
@@ -640,9 +640,10 @@ export function surveyWalls(img, cam, pieces, known = [], options = {}) {
   const order = pieces.map((w, i) => ({ ...w, i, area: Math.abs((w.corners[0][0] - w.corners[1][0]) * (w.corners[0][1] - w.corners[1][1])) })).sort((p, q) => (p.faces === q.faces ? q.area - p.area : p.faces === 'front' ? -1 : 1));
   for (const w of order) {
     const axis = w.faces === 'front' ? 'z' : 'x', fronts = out.filter(o => o.axis === 'z'), base = main || fronts[0];
-    const within = base && base.axis === 'z' ? [[base.across[0] - 16, base.across[1] + 16], null, [base.value - 34, base.value + 12]] : undefined;
+    // A camera that was worked out from the largest front has that wall on z 0. It is not looked for anywhere else.
+    const within = base && base.axis === 'z' ? [[base.across[0] - 16, base.across[1] + 16], null, [base.value - 34, base.value + 12]] : !base && options.placed && axis === 'z' ? [[-40, 60], null, [-1, 1]] : undefined;
     const near = axis === 'x' ? fronts.flatMap(f => f.across) : out.filter(o => o.axis === 'x').flatMap(o => o.across);
-    let f = findWall(img, cam, axis, w.corners, { near, within, home: axis === 'z' ? base?.value : undefined });
+    let f = findWall(img, cam, axis, w.corners, { near, within, home: axis === 'z' ? base?.value ?? (options.placed ? 0 : undefined) : undefined });
     // No clear block grid, as on a small dark shed: then it is taken to stand on the ground, which also tells how far away it is.
     // One that begins at the top of the first wall stands on that, a little further back.
     if (axis === 'z' && base && (!f || f.clear < 1.2)) { const g = resting(cam, w.corners, base, img.w / img.h) || grounded(cam, w.corners, base.up[0], img.w / img.h); if (g && within && g.value >= within[2][0] && g.value <= within[2][1]) { out.push(g); continue; } }

@@ -37,3 +37,15 @@ test('a modern house comes back with railing, terrace and pool', async () => {
   assert.doesNotMatch(t, /^Chimney/m);
   assert.ok(match(t) >= 85, `match ${match(t)}`);
 });
+
+test('evening light is taken out of the colours, a plain day is left alone', async () => {
+  const { lightOf, inDaylight } = await import('../src/light.js'), { decode } = await import('../src/picture.js');
+  const day = decode(fs.readFileSync(path.join(home, 'farmhouse.png'))), evening = { ...day, rgb: Uint8Array.from(day.rgb, (v, i) => Math.min(255, v * [1.1, 0.82, 0.62][i % 3])) };
+  assert.equal(lightOf(day), null);
+  const { gain: l } = lightOf(evening); assert.ok(l[0] > l[1] && l[1] > l[2], `${l}`);
+  // Leave out what the evening had already washed out to full red.
+  let off = 0, n = 0; const back = inDaylight(evening); for (let i = 0; i < day.rgb.length; i += 97) if (evening.rgb[i] < 250) { off += Math.abs(back.rgb[i] - day.rgb[i]); n++; }
+  assert.ok(off / n < 20, `colours are off by ${off / n}`);
+  // The blue sky and bright meadow of the game itself are a plain day too, although they differ from the pictures drawn here.
+  const game = { w: 200, h: 100, rgb: Uint8Array.from({ length: 60000 }, (_, i) => (i < 30000 ? [120, 167, 255] : [145, 189, 89])[i % 3]) }; assert.equal(lightOf(game), null);
+});

@@ -22,6 +22,8 @@ The goal is a build that lies exactly over the picture. You say what belongs tog
 5. **Name the blocks** by colour and texture, through `$palette` names, so a wrong guess is a one-line fix.
 6. **What is hidden** is closed the way the seen sides are. Tell the person which sides you inferred.
 
+Outside the OpenCraft app the picture is a file: call `look_at_picture` with its `path` once, which shows it with the ruler, then go on with step 1.
+
 Several pictures of one building: measure each with the same coordinates and its own `picture` number, and take every side from the picture that shows it best.
 
 ## Survival

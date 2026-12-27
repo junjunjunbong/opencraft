@@ -2,6 +2,7 @@
 // Blocks are told apart by their average colour and by how rough they look; light and shade are worked out per wall.
 import { block, catalog, family } from './blocks.js';
 import { tileFor, draw } from './textures.js';
+import { leafy } from './volumes.js';
 
 /** Perceived lightness and the two colour directions, 0 to 100. */
 export function lab([r, g, b]) {
@@ -14,6 +15,9 @@ export function lab([r, g, b]) {
 const USUAL = /_planks$|_log$|^stripped_.*_log$|_concrete$|^(stone|cobblestone|stone_bricks|bricks|deepslate_bricks|deepslate_tiles|sandstone|quartz_block|white_terracotta|glass)$/;
 const SOMETIMES = /_stained_glass$|_wool$|^(mossy_cobblestone|mossy_stone_bricks|andesite|polished_andesite|diorite|polished_diorite|granite|cobbled_deepslate|polished_deepslate|smooth_sandstone|cut_sandstone|smooth_quartz|quartz_bricks|calcite|smooth_stone|mud_bricks|packed_mud|terracotta|tuff_bricks|bookshelf|hay_block|polished_blackstone_bricks|nether_bricks|red_sandstone)$/;
 const SELDOM = /_terracotta$|_concrete_powder$|^(smooth_red_sandstone|red_nether_bricks|blackstone|polished_blackstone|prismarine|prismarine_bricks|dark_prismarine|end_stone_bricks|purpur_block|basalt|dirt|tuff|polished_tuff|iron_block|gold_block|copper_block|oxidized_copper|obsidian|snow_block|bamboo_block)$/;
+
+// Woods from far away or from newer versions are seen less than oak, spruce, birch and dark oak.
+const FARTHER = /^(stripped_)?(acacia|jungle|mangrove|cherry)_/, RARE = /^(stripped_)?(pale_oak|bamboo|crimson|warped)_/, uncommon = n => (RARE.test(n) ? 4 : FARTHER.test(n) ? 2 : 0) + (/^stripped_/.test(n) ? 1 : 0);
 
 /** How strongly a small grey picture changes from left to right and from top to bottom. */
 function grain(g, n) {
@@ -32,7 +36,7 @@ function candidates() {
     const m = g.reduce((a, b) => a + b, 0) / 256, glass = /glass$/.test(name);
     // Through glass one sees whatever is behind it: a dark room or the garden on the other side.
     const looks = glass ? [[38, 42, 44], [105, 140, 80], [175, 200, 225]].map(b => lab(b.map((v, k) => v * 0.5 + (name === 'glass' ? v : rgb[k]) * 0.5))) : [lab(rgb)];
-    return { name, glass, looks, rough: Math.sqrt(g.reduce((a, b) => a + (b - m) ** 2, 0) / 256) / Math.max(30, m), lines: lines(grain(g, 16)), odd: /(brown|red|orange|pink|magenta|purple|yellow|lime|green)_stained_glass/.test(name) ? 9 : USUAL.test(name) ? 0 : SOMETIMES.test(name) ? 2.5 : 6 };
+    return { name, glass, looks, rough: Math.sqrt(g.reduce((a, b) => a + (b - m) ** 2, 0) / 256) / Math.max(30, m), lines: lines(grain(g, 16)), odd: /(brown|red|orange|pink|magenta|purple|yellow|lime|green)_stained_glass/.test(name) ? 9 : (USUAL.test(name) ? 0 : SOMETIMES.test(name) ? 2.5 : 6) + uncommon(name) };
   });
   return known;
 }
@@ -60,7 +64,8 @@ const outdoors = ([r, g, b]) => (b > r + 12 && b >= g - 2 && b > 130) || (g > r 
 
 /** The cells that belong to a wall, gathered into kinds that look alike. */
 function gather(flat) {
-  const { W, H, all } = cells(flat), at = (i, j) => (i >= 0 && j >= 0 && i < W && j < H ? all[j * W + i] : null);
+  const { W, H, all } = cells(flat); for (let k = 0; k < all.length; k++) if (all[k] && leafy(...all[k].rgb)) all[k] = null; // a tree stands in front
+  const at = (i, j) => (i >= 0 && j >= 0 && i < W && j < H ? all[j * W + i] : null);
   // Sky and grass that reach in from outside are not part of the wall. Behind windows they may well be seen.
   const open = new Set(), queue = [];
   const reach = (i, j) => { const c = at(i, j), k = j * W + i; if (i < 0 || j < 0 || i >= W || j >= H || open.has(k) || (c && !outdoors(c.rgb))) return; open.add(k); queue.push([i, j]); };
@@ -131,7 +136,7 @@ let tops = null;
  */
 export function nameRoof(colours, light, sloped) {
   if (!colours?.length) return null;
-  tops ||= Object.keys(catalog().blocks).filter(n => n.endsWith('_stairs')).map(n => { const root = n.slice(0, -7); let full = null; try { full = family(root).full; } catch { /* no full block */ } return full && { name: root, odd: FAMILIES.test(root) ? 0 : 4, rgb: [0, 2, 4].map(i => parseInt(tileFor(block(full), 'side')[1].slice(i, i + 2), 16)) }; }).filter(Boolean);
+  tops ||= Object.keys(catalog().blocks).filter(n => n.endsWith('_stairs')).map(n => { const root = n.slice(0, -7); let full = null; try { full = family(root).full; } catch { /* no full block */ } return full && { name: root, odd: (FAMILIES.test(root) ? 0 : 4) + uncommon(`${root}_`), rgb: [0, 2, 4].map(i => parseInt(tileFor(block(full), 'side')[1].slice(i, i + 2), 16)) }; }).filter(Boolean);
   const list = sloped ? tops : candidates().filter(b => !b.glass && !/_log$/.test(b.name)).map(b => ({ name: b.name, odd: b.odd, v: b.looks[0] })), all = colours.reduce((a, c) => a + c.n, 0);
   let best = null;
   for (const b of list) for (const more of [0.86, 0.93, 1, 1.07]) {
