@@ -6,7 +6,8 @@ import { initItems } from '../src/items.js';
 import { compile } from '../src/build.js';
 import { render } from '../src/render.js';
 import { decode, crop, ruled, subject, sideBySide, outlined, likeness } from '../src/picture.js';
-import { orient, project, solveCamera, solveSizes, locate, findWall, flatten, cameraFromWall, surveyWalls } from '../src/camera.js';
+import { orient, project, solveCamera, solveSizes, locate, findWall, flatten, cameraFromWall, surveyWalls, splitAtCorner, facingOf } from '../src/camera.js';
+import { fitBodies, seenOf, pickCamera } from '../src/volumes.js';
 import { readWalls, draft } from '../src/walls.js';
 import jpeg from 'jpeg-js';
 import { kindOf } from '../src/steps.js';
@@ -98,4 +99,27 @@ test('one wall pointed at roughly gives the camera, and walls settle each other'
   near(cam.eye[2], camera.eye[2] - 5, 0.3, 'distance'); d.forEach(x => near(x, Math.round(x), 0.25, 'the block grid'));
   const { walls } = surveyWalls(img, cam, [{ faces: 'front', corners: front }, { faces: 'side', corners: [[0.45, 0.595], [0.365, 0.4]] }]), [f, s] = ['z', 'x'].map(a => walls.find(w => w.axis === a));
   assert.deepEqual([f.across[1] - f.across[0], f.up[1] - f.up[0], s.across[1] - s.across[0]], [15, 5, 10]);
+});
+const scene = name => { const { spec, camera } = JSON.parse(fs.readFileSync(new URL(`./pictures/${name}.json`, import.meta.url))); return { spec, camera, img: decode(render(compile(spec), { camera, width: 1280, height: 720 })) }; };
+test('a piece that goes round a corner is cut there, a flat one is left alone', () => {
+  const { img } = scene('modern'), look = facingOf(img, orient(img), [[[0.39, 0.55], [0.64, 0.39]]]), cut = c => splitAtCorner(img, look, c); // corners a model really gave
+  near(look.facing, -36, 0.5, 'direction');
+  near(cut([[0.44, 0.4], [0.62, 0.28]]).front[0][0], 0.508, 0.006, 'upper floor'); near(cut([[0.39, 0.55], [0.64, 0.39]]).front[0][0], 0.462, 0.006, 'ground floor');
+  assert.equal(cut([[0.51, 0.4], [0.64, 0.29]]), null);
+});
+test('depth and roof of every body come from the picture', () => {
+  const f = scene('farmhouse'), m = scene('modern');
+  const [house] = fitBodies(f.img, f.camera, [{ value: 5, across: [-5, 6], up: [1, 5] }]).bodies; // the eaves hide the top row
+  assert.deepEqual([house.x, house.y, house.z, house.roof], [[-5, 6], [1, 6], [-4, 5], { style: 'gable-x', over: 1, steep: 0 }]);
+  const { bodies: [ground, upper] } = fitBodies(m.img, m.camera, [{ value: 5, across: [-7, 8], up: [1, 6] }, { value: 3, across: [-3, 8], up: [6, 10] }]);
+  assert.deepEqual([ground.x, ground.y, ground.z, ground.roof.style], [[-7, 8], [1, 6], [-5, 5], 'none']);
+  assert.deepEqual([upper.x, upper.y, upper.z, upper.roof], [[-3, 8], [6, 10], [-5, 3], { style: 'flat', over: 1, steep: 0 }]);
+});
+test('from two roughly pointed fronts to a closed house with its roof', () => {
+  const { img } = scene('farmhouse'), fronts = [[[0.385, 0.575], [0.525, 0.435]], [[0.54, 0.57], [0.625, 0.47]]], look = facingOf(img, orient(img), fronts), pieces = fronts.map(corners => ({ faces: 'front', corners }));
+  const s = surveyWalls(img, pickCamera(img, look, fronts[0], pieces).cam, pieces, [], { fronts: 'loose' }), fit = fitBodies(img, s.cam, s.walls.filter(w => w.axis === 'z')), seen = seenOf(fit.stage, fit.bodies);
+  const reads = readWalls(seen.walls.map(w => ({ axis: w.axis, flat: { ...flatten(img, s.cam, w.axis, w.value, w.across, w.up, 16), mask: w.mask } }))), d = draft(seen.walls, reads, s.cam.eye, fit.bodies, seen.roofs), [house, shed] = d.bodies;
+  assert.deepEqual([house.x[1] - house.x[0], house.y[1] - house.y[0], house.z[1] - house.z[0], house.roof.style, house.block, house.wall], [11, 5, 9, 'gable-x', 'brick', 'birch_planks']);
+  assert.equal(shed.wall, 'spruce_planks');
+  assert.ok(compile({ name: 'x', parts: [{ name: 'w', ops: d.ops }] }).count > 300);
 });

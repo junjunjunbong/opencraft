@@ -1,6 +1,6 @@
 // Reading a wall block by block. The wall comes flattened from camera.js, so every cell shows exactly one block.
 // Blocks are told apart by their average colour and by how rough they look; light and shade are worked out per wall.
-import { block, catalog } from './blocks.js';
+import { block, catalog, family } from './blocks.js';
 import { tileFor, draw } from './textures.js';
 
 /** Perceived lightness and the two colour directions, 0 to 100. */
@@ -38,9 +38,10 @@ function candidates() {
 }
 
 /** Average colour and roughness of every cell. */
-function cells({ w, h, f, per }) {
+function cells({ w, h, f, per, mask }) {
   const W = Math.round(w / per), H = Math.round(h / per), out = [], edge = Math.max(1, Math.round(per * 0.12));
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    if (mask && !mask[j * W + i]) { out.push(null); continue; } // something stands in front of it
     const sum = [0, 0, 0], v = []; let ring = 0, rings = 0;
     for (let y = 0; y < per; y++) for (let x = 0; x < per; x++) {
       const o = ((j * per + y) * w + i * per + x) * 3; if (!Number.isFinite(f[o])) continue;
@@ -122,24 +123,59 @@ export function planesOf(points) {
   }).sort((p, q) => (q.across[1] - q.across[0]) * (q.up[1] - q.up[0]) - (p.across[1] - p.across[0]) * (p.up[1] - p.up[0])).slice(0, 6);
 }
 
+const FAMILIES = /^(oak|spruce|birch|dark_oak|acacia|jungle|brick|stone_brick|cobblestone|deepslate_tile|deepslate_brick|sandstone|quartz|stone)$/;
+let tops = null;
+/**
+ * The block of a roof from its average colours, [{ face, n, rgb }] as seenOf gives them. light: how bright the front walls
+ * are, tops catch about a fifth more. sloped: only what has stairs will do; the name of the family comes back.
+ */
+export function nameRoof(colours, light, sloped) {
+  if (!colours?.length) return null;
+  tops ||= Object.keys(catalog().blocks).filter(n => n.endsWith('_stairs')).map(n => { const root = n.slice(0, -7); let full = null; try { full = family(root).full; } catch { /* no full block */ } return full && { name: root, odd: FAMILIES.test(root) ? 0 : 4, rgb: [0, 2, 4].map(i => parseInt(tileFor(block(full), 'side')[1].slice(i, i + 2), 16)) }; }).filter(Boolean);
+  const list = sloped ? tops : candidates().filter(b => !b.glass && !/_log$/.test(b.name)).map(b => ({ name: b.name, odd: b.odd, v: b.looks[0] })), all = colours.reduce((a, c) => a + c.n, 0);
+  let best = null;
+  for (const b of list) for (const more of [0.86, 0.93, 1, 1.07]) {
+    const v = b.v || lab(b.rgb); let d = b.odd + Math.abs(1 - more) * 12;
+    for (const c of colours) { const l = light * more * [0.75, 1.22, 1][c.face], p = lab(c.rgb.map(x => x / l)); d += (Math.hypot((p[0] - v[0]) * 0.7, p[1] - v[1], p[2] - v[2]) * c.n) / all; }
+    if (!best || d < best.d) best = { d, name: b.name };
+  }
+  return best.name;
+}
+
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 /**
- * Turn walls that were read into the first draft of a build: solid walls round every volume whose front and side are both
- * known, and on them exactly what the picture shows. Blocks that were hard to tell become the main block of their wall.
+ * Turn walls that were read into the first draft of a build. bodies: from fitBodies, with walls and roofs from seenOf.
+ * Every body is closed with its main block and gets its roof; on it comes exactly what the picture shows. Blocks that were
+ * hard to tell become the main block of their body. Walls without a body are drawn as they are.
  */
-export function draft(walls, reads, eye) {
+export function draft(walls, reads, eye, bodies = [], roofs = []) {
   const letter = new Map(), of = n => { if (!letter.has(n)) letter.set(n, LETTERS[letter.size] || '#'); return letter.get(n); }, ops = [], maps = [];
-  const main = r => { const c = new Map(); for (const k of r.kinds) if (!/glass/.test(k.name)) c.set(k.name, (c.get(k.name) || 0) + k.list.length); return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] || r.kinds[0]?.name; };
-  const list = walls.map((w, i) => ({ ...w, read: reads[i], main: main(reads[i]), at: eye['xyz'.indexOf(w.axis)] > w.value ? w.value - 1 : w.value })).filter(w => w.main);
-  for (const f of list.filter(w => w.axis === 'z')) {
-    const s = list.find(w => w.axis === 'x' && (w.value === f.across[0] || w.value === f.across[1]) && (w.across[0] === f.value || w.across[1] === f.value) && w.up[0] < f.up[1] && w.up[1] > f.up[0]);
-    if (s) ops.push({ type: 'box', mode: 'walls', from: [f.across[0], f.up[0], s.across[0]], to: [f.across[1] - 1, Math.min(f.up[1], s.up[1]) - 1, s.across[1] - 1], block: f.main });
+  const main = (list, gable) => { const c = new Map(); for (const w of list) w.read.rows.forEach((r, j) => { if (gable !== undefined && w.up[1] - 1 - j >= w.eaves !== gable) return; for (const k of r) if (k && !/glass/.test(k.name)) c.set(k.name, (c.get(k.name) || 0) + 1); }); return [...c].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+  const list = walls.map((w, i) => ({ ...w, read: reads[i], at: eye['xyz'.indexOf(w.axis)] > w.value ? w.value - 1 : w.value }));
+  const about = bodies.map((b, i) => {
+    const own = list.filter(w => w.body === i), wall = main(own, false) || main(own) || 'stone', { style, over, steep } = b.roof, lights = own.filter(w => w.axis === 'z').map(w => w.read.light), light = lights[0] || (own[0]?.read.light || 0.64) / 0.75;
+    const roof = style === 'none' ? null : nameRoof(roofs[i], light, style !== 'flat') || (style === 'flat' ? wall : 'oak'), gable = main(own, true) || wall;
+    for (const w of own) w.main = wall;
+    return { ...b, wall, block: roof, gable };
+  });
+  const span = b => [[b.x[0], b.y[0], b.z[0]], [b.x[1] - 1, b.y[1] - 1, b.z[1] - 1]];
+  // Where two bodies overlap, the larger one stays whole.
+  const big = b => (b.x[1] - b.x[0]) * (b.y[1] - b.y[0]) * (b.z[1] - b.z[0]);
+  for (const [i, b] of [...about].sort((p, q) => big(q) - big(p)).entries()) {
+    const [from, to] = span(b); ops.push({ type: 'box', mode: 'walls', from, to, block: b.wall, ...(i ? { only: 'air' } : {}) });
+    if (b.roof.style === 'none') ops.push({ type: 'box', from: [from[0], to[1], from[2]], to, block: b.wall, ...(i ? { only: 'air' } : {}) });
   }
   for (const w of list) {
+    w.main ||= main([w]); if (!w.main) continue;
     const key = {}, unsure = k => k.sure < 0.35 && k.list.length < 4;
     const rows = w.read.rows.map(r => r.map(k => { if (!k) return '.'; const n = unsure(k) ? w.main : k.name, c = of(n); key[c] = n; return c; }).join(''));
     ops.push({ type: 'pattern', axis: w.axis, at: w.at, from: [w.across[0], w.up[0]], rows, key });
     maps.push({ ...w, rows: w.read.rows.map(r => r.map(k => (!k ? '.' : unsure(k) ? '?' : of(k.name))).join('')) });
   }
-  return { ops, maps, key: Object.fromEntries([...letter].map(([n, c]) => [c, n])) };
+  for (const b of about) {
+    const { style, over: o, steep } = b.roof, [[x0, , z0], [x1, , z1]] = span(b), y = b.y[1];
+    if (style === 'flat') ops.push({ type: 'box', from: [x0 - o, y, z0 - o], to: [x1 + o, y, z1 + o], block: b.block, only: 'air' });
+    else if (style !== 'none') ops.push({ type: 'roof', style: style.split('-')[0], ...(style[6] ? { axis: style[6], gable: b.gable } : {}), from: [x0, z0], to: [x1, z1], y, overhang: o, ...(steep ? { steep: true } : {}), block: b.block, only: 'air' });
+  }
+  return { ops, maps, bodies: about, key: Object.fromEntries([...letter].map(([n, c]) => [c, n])) };
 }

@@ -520,8 +520,8 @@ export function findWall(img, cam, axis, corners, { near = [], within, home } = 
  * follows from the size its blocks have in the picture, so nobody has to count or guess anything. The lower left corner
  * of the wall becomes x 0, y 1, and the wall stands on z 0.
  */
-export function cameraFromWall(img, look, corners) {
-  const aspect = img.w / img.h, yaw = look.yaw > 45 ? look.yaw - 90 : look.yaw, unit = { eye: [0, 0, 0], yaw, pitch: look.pitch, fov: look.fov };
+export function camerasFromWall(img, look, corners) {
+  const aspect = img.w / img.h, yaw = turned(look), unit = { eye: [0, 0, 0], yaw, pitch: look.pitch, fov: look.fov };
   const [a, b] = corners.map(c => locate(unit, c, { z: -1 }, aspect)); if (!a || !b) return null;
   const across = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], up = [Math.min(a[1], b[1]), Math.max(a[1], b[1])], tall = up[1] - up[0], guess = tall / 4.5; // most walls are three to ten blocks high
   if (tall < 0.01 || across[1] - across[0] < 0.01) return null;
@@ -529,7 +529,10 @@ export function cameraFromWall(img, look, corners) {
     const wide = [across[0] - m * tall, across[1] + m * tall], g = grids({ ...flatten(img, unit, 'z', -1, wide, up, 18 / guess), per: 18 }, scales);
     scales.forEach((_, i) => { total[i] += g[0][i].clear + g[1][i].clear; }); return { wide, g };
   });
-  const best = total.indexOf(Math.max(...total)), size = guess * scales[best], far = 1 / size, { wide, g } = views[0];
+  // Usually one size stands out. When the grid is faint, other sizes stay in the running.
+  const peaks = total.map((t, i) => [t, i]).filter(([t, i]) => total.slice(Math.max(0, i - 12), i + 13).every(x => x <= t)).sort((p, q) => q[0] - p[0]);
+  return peaks.filter(([t], i) => !i || (i < 5 && t > peaks[0][0] - 2.2)).map(([, best]) => {
+  const size = guess * scales[best], far = 1 / size, { wide, g } = views[0];
   const line = (from, at, near) => { const first = from + at * guess; return first + Math.round((near - first) / size) * size; };
   let cam = { ...unit, eye: [-line(wide[0], g[0][best].at, across[0]) * far, 1 - line(up[0], tall / guess - g[1][best].at, up[0]) * far, far] };
   const W = Math.max(2, Math.round((across[1] - across[0]) / size)), H = Math.max(2, Math.round(tall / size)), L = layers(img);
@@ -541,6 +544,56 @@ export function cameraFromWall(img, look, corners) {
   }
   cam = settleEye(L, cam, [{ axis: 'z', value: 0, across: [0, W], up: [1, H + 1] }], aspect);
   return { cam, clear: total[best] };
+  });
+}
+export const cameraFromWall = (...a) => camerasFromWall(...a)?.[0] || null;
+
+/** The direction from orient() leaves open which way is the front: that is a matter of naming. facing: settled by facingOf(). */
+const turned = look => look.facing ?? (look.yaw > 45 ? look.yaw - 90 : look.yaw);
+/** How steep a line along x (a = 0) or along z (a = 2) runs through a spot of the picture. */
+const slopeAt = (cam, aspect, u, v, a) => { const d = locate(cam, [u, v], { z: cam.eye[2] - 1 }, aspect), e = [...d]; e[a] += 1e-3; const q = project(cam, e, aspect), p = project(cam, d, aspect); return (q[1] - p[1]) / (q[0] - p[0]); };
+/** Every level line in a part of the picture, be it a rim, a window or a border between blocks: w above 0 runs along x, below 0 along z. */
+function levels(img, cam, [u0, v0, u1, v1]) {
+  const aspect = img.w / img.h, votes = [];
+  for (const l of linesOf(img)) {
+    const u = l.x / aspect + 0.5, v = 0.5 - l.y; if (u < u0 || u > u1 || v < v0 || v > v1) continue;
+    const [x, z] = [0, 2].map(a => Math.atan(slopeAt(cam, aspect, u, v, a) / aspect)), off = k => Math.abs(Math.atan(Math.tan(Math.atan2(-l.dy, l.dx) - k))), f = off(x), s = off(z), split = Math.abs(x - z);
+    if (split < 0.06 || Math.min(f, s) > Math.min(0.06, split * 0.35)) continue;
+    votes.push({ u, w: l.len * Math.min(1, split / 0.2) * (f < s ? 1 : -1) });
+  }
+  return votes;
+}
+/** Which of the two directions is the front? The one along which the lines of the walls that were called front run. */
+export function facingOf(img, look, fronts) {
+  const yaw = turned(look), cam = { eye: [0, 0, 0], yaw, pitch: look.pitch, fov: look.fov }; let sum = 0, all = 0;
+  for (const c of fronts) { const [u0, u1] = [c[0][0], c[1][0]].sort((p, q) => p - q), [v0, v1] = [c[0][1], c[1][1]].sort((p, q) => p - q); for (const l of levels(img, cam, [u0, v0, u1, v1])) { sum += l.w; all += Math.abs(l.w); } }
+  return { ...look, facing: sum < -all * 0.6 ? (yaw > 0 ? yaw - 90 : yaw + 90) : yaw };
+}
+
+/**
+ * A piece that was pointed at as one front wall often holds a corner of the building: a front and the side next to it.
+ * Where upper and lower edge both change direction at one upright line, it is cut there. look: the direction from
+ * orient(), no position is needed. Returns { front, side, sure }, each two corners, or null when it is one flat wall.
+ */
+export function splitAtCorner(img, look, corners) {
+  const L = layersOf(img), aspect = img.w / img.h, yaw = turned(look), cam = { eye: [0, 0, 0], yaw, pitch: look.pitch, fov: look.fov };
+  if (Math.abs(yaw) < 4) return null;
+  const [u0, u1] = [corners[0][0], corners[1][0]].sort((p, q) => p - q), [v0, v1] = [corners[0][1], corners[1][1]].sort((p, q) => p - q), wide = u1 - u0, tall = v1 - v0;
+  const slope = (u, v, a) => slopeAt(cam, aspect, u, v, a);
+  const px = (u, v) => [u * L.w, v * L.h], run = (u, v, to, a) => { const from = u + (to - u) * 0.04, end = u + (to - u) * 0.96, k = slope(u, v, a); return edgeAt(L, px(from, v + k * (from - u)), px(end, v + k * (end - u)), 80) * Math.abs(end - from); };
+  const left = yaw < 0, near = Math.max(0.03, tall * 0.28), steps = Math.max(8, Math.round((near * 2 * L.h) / 2.5));
+  const rim = (u, at, whole) => { let best = null; for (let i = 0; i <= steps; i++) { const v = at - near + (2 * near * i) / steps, e = whole ? run(u, v, whole > 0 ? u1 : u0, 0) / wide : (run(u, v, u0, left ? 2 : 0) + run(u, v, u1, left ? 0 : 2)) / wide; if (!best || e > best.e) best = { v, e }; } return best; };
+  const votes = levels(img, cam, [u0, v0 - near, u1, v1 + near]);
+  const worth = u => votes.reduce((e, o) => e + o.w * ((o.u > u) === left ? 1 : -1), 0), all = votes.reduce((e, o) => e + Math.abs(o.w), 0);
+  let best = null;
+  for (let i = 0; i <= 80; i++) {
+    const u = u0 + wide * (0.05 + (0.9 * i) / 80), t = rim(u, v0), b = rim(u, v1), up = Array.from({ length: 6 }, (_, k) => edgeAt(L, px(u, t.v + ((b.v - t.v) * (k + 0.1)) / 6), px(u, t.v + ((b.v - t.v) * (k + 0.9)) / 6), 20)).sort((p, q) => p - q)[1], e = worth(u) / Math.max(1e-6, all) + (t.e + b.e) * 0.3 + up * 0.3;
+    if (!best || e > best.e) best = { u, t, b, up, e };
+  }
+  const flat = votes.reduce((e, o) => e + o.w, 0), sure = (worth(best.u) - flat) / Math.max(1e-6, all);
+  if (best.up < 0.25 || sure < 0.12 || worth(best.u) < all * 0.8 || all < tall * 0.5) return null;
+  const { u, t, b } = best, end = left ? u1 : u0, back = left ? u0 : u1, far = (to, v, a) => v + slope(u, v, a) * (to - u);
+  return { sure, front: [[u, b.v], [end, far(end, t.v, 0)]], side: [[u, b.v], [back, far(back, t.v, 2)]] };
 }
 
 /** Move the four sides of a wall to where it really ends: the outermost line nearby that is an edge along its whole length. */
@@ -566,22 +619,38 @@ export function trimWall(img, cam, wall) {
   return w;
 }
 
+function resting(cam, corners, base, aspect) {
+  const value = base.value - 2, [p, q] = corners.map(c => locate(cam, c, { z: value }, aspect)); if (!p || !q) return null;
+  const across = [Math.round(Math.min(p[0], q[0])), Math.round(Math.max(p[0], q[0]))], up = [base.up[1], Math.round(Math.max(p[1], q[1]))];
+  return Math.min(p[1], q[1]) < base.up[1] - 1.2 || across[1] - across[0] < 2 || across[1] - across[0] > 40 || up[1] - up[0] < 2 || up[1] - up[0] > 20 || across[0] >= base.across[1] || across[1] <= base.across[0] ? null : { axis: 'z', value, across, up, clear: 0, weak: true };
+}
+function grounded(cam, corners, y, aspect) {
+  const [low, high] = [...corners].sort((p, q) => q[1] - p[1]), foot = locate(cam, low, { y }, aspect); if (!foot) return null;
+  const value = Math.round(foot[2]), [p, q] = [low, high].map(c => locate(cam, c, { z: value }, aspect)); if (!p || !q) return null;
+  const across = [Math.round(Math.min(p[0], q[0])), Math.round(Math.max(p[0], q[0]))], up = [y, Math.round(q[1])];
+  return across[1] - across[0] < 2 || across[1] - across[0] > 40 || up[1] - y < 2 || up[1] - y > 30 ? null : { axis: 'z', value, across, up, clear: 0, weak: true };
+}
+
 /**
  * Find all pieces of wall, { faces: 'front' or 'side', corners }, that were pointed at. known: walls found earlier.
  * Walls of one building meet: a side wall stands where a front wall ends, so they settle each other's edges.
  */
-export function surveyWalls(img, cam, pieces, known = []) {
+export function surveyWalls(img, cam, pieces, known = [], options = {}) {
   const main = known[0], out = [...known], missing = [];
   const order = pieces.map((w, i) => ({ ...w, i, area: Math.abs((w.corners[0][0] - w.corners[1][0]) * (w.corners[0][1] - w.corners[1][1])) })).sort((p, q) => (p.faces === q.faces ? q.area - p.area : p.faces === 'front' ? -1 : 1));
   for (const w of order) {
     const axis = w.faces === 'front' ? 'z' : 'x', fronts = out.filter(o => o.axis === 'z'), base = main || fronts[0];
     const within = base && base.axis === 'z' ? [[base.across[0] - 16, base.across[1] + 16], null, [base.value - 34, base.value + 12]] : undefined;
     const near = axis === 'x' ? fronts.flatMap(f => f.across) : out.filter(o => o.axis === 'x').flatMap(o => o.across);
-    const f = findWall(img, cam, axis, w.corners, { near, within, home: axis === 'z' ? base?.value : undefined });
+    let f = findWall(img, cam, axis, w.corners, { near, within, home: axis === 'z' ? base?.value : undefined });
+    // No clear block grid, as on a small dark shed: then it is taken to stand on the ground, which also tells how far away it is.
+    // One that begins at the top of the first wall stands on that, a little further back.
+    if (axis === 'z' && base && (!f || f.clear < 1.2)) { const g = resting(cam, w.corners, base, img.w / img.h) || grounded(cam, w.corners, base.up[0], img.w / img.h); if (g && within && g.value >= within[2][0] && g.value <= within[2][1]) { out.push(g); continue; } }
     // A side wall stands at the end of a front wall. One that does not, without a clear grid of its own, was pointed at wrongly.
     if (!f || (out.length && f.clear < 1.2) || (axis === 'x' && fronts.length && f.clear < 5 && near.every(x => Math.abs(x - f.value) > 2))) { missing.push(w.i); continue; }
-    const t = trimWall(img, cam, f);
-    const twin = out.findIndex(o => o.axis === axis && o.value === t.value && o.across[0] < t.across[1] && t.across[0] < o.across[1] && o.up[0] < t.up[1] && t.up[0] < o.up[1]);
+    // Bodies are fitted as a whole later, which finds the ends of a front better than its edges alone do.
+    const t = axis === 'z' && options.fronts === 'loose' ? f : trimWall(img, cam, f);
+    const shared = (p, q) => Math.max(0, Math.min(p[1], q[1]) - Math.max(p[0], q[0])), room = w => (w.across[1] - w.across[0]) * (w.up[1] - w.up[0]), twin = out.findIndex(o => o.axis === axis && o.value === t.value && shared(o.across, t.across) * shared(o.up, t.up) > Math.min(room(o), room(t)) * 0.5);
     if (twin < 0) out.push(t); else out[twin] = t;
   }
   for (const s of out.filter(o => o.axis === 'x')) {
@@ -599,4 +668,5 @@ export function surveyWalls(img, cam, pieces, known = []) {
   for (const w of walls) { w.value -= by[w.axis]; const o = by[w.axis === 'z' ? 'x' : 'z']; w.across = w.across.map(v => v - o); w.up = w.up.map(v => v - by.y); }
   return { cam: { ...cam, eye: cam.eye.map((v, i) => v - move[i]) }, walls, missing };
 }
+const drawn = new WeakMap(), linesOf = img => { if (!drawn.has(img)) drawn.set(img, segments(img)); return drawn.get(img); };
 const kept = new WeakMap(), layersOf = img => { if (!kept.has(img)) kept.set(img, layers(img)); return kept.get(img); };
