@@ -4,7 +4,6 @@
 
 **Turn a sentence, a blueprint or a screenshot into a Minecraft build you can take apart, simulate and follow block by block.**
 
-[![Tests](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml/badge.svg)](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml)
 ![Minecraft Java 1.21.4](https://img.shields.io/badge/Minecraft%20Java-1.21.4-5b8c3e)
 ![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
 ![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)

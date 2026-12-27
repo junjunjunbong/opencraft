@@ -16,4 +16,6 @@ const server = new McpServer({ name: 'opencraft', version: '0.2.0' }, {
 for (const t of TOOLS) server.registerTool(t.name, { description: t.description, inputSchema: t.input, annotations: t.annotations }, args => callTool(t.name, args));
 
 await server.connect(new StdioServerTransport());
+// The AI tool closes this pipe when it quits. The viewer would otherwise keep running with nobody to serve.
+process.stdin.on('close', () => process.exit(0));
 console.error(`OpenCraft ready. Viewer: ${viewer.url || 'none'}`);

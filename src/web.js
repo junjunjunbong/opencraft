@@ -120,11 +120,12 @@ export function handler() {
 /** Start on the first free port from `port` up. */
 export function serve(port = +(process.env.PORT || 4180)) {
   store.seed();
-  store.watch();
+  const unwatch = store.watch();
   relink();
   return new Promise((ok, fail) => {
     const s = http.createServer(handler());
     let tries = 0;
+    s.on('close', () => { unwatch(); unlink(); });
     s.on('error', e => (e.code === 'EADDRINUSE' && tries++ < 20 ? s.listen(++port, '127.0.0.1') : fail(e)));
     s.on('listening', () => { viewer.url = `http://localhost:${port}/`; ok({ server: s, url: viewer.url }); });
     s.listen(port, '127.0.0.1');

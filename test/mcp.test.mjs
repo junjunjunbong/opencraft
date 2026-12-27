@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -52,4 +53,14 @@ test('mistakes come back as readable errors and save nothing', async () => {
   assert.match(bad.t, /Part "a" - Operation 1 \(box\): Unknown block "oak_plnks".*oak_planks/);
   assert.match((await call('look', { id: '../..', views: ['top'] })).t, /No build/);
   assert.equal((await call('list_builds')).t.split('\n').length, 1);
+});
+
+test('the server stops when the AI tool that started it goes away', async () => {
+  const c = spawn('node', [fileURLToPath(new URL('../src/server.js', import.meta.url))], { env: { ...process.env, OPENCRAFT_HOME: home, PORT: '4460' }, stdio: ['pipe', 'ignore', 'pipe'] });
+  await new Promise(ok => c.stderr.on('data', d => /ready/.test(d) && ok()));
+  const gone = new Promise(ok => c.on('exit', ok));
+  c.stdin.end();
+  const late = setTimeout(() => c.kill('SIGKILL'), 5000);
+  assert.equal(await gone, 0);
+  clearTimeout(late);
 });

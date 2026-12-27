@@ -4,7 +4,6 @@
 
 **말, 설계도, 캡처 한 장을 마인크래프트 건축물로 바꿉니다. 뜯어보고, 미리 지어보고, 블록 하나씩 따라 지을 수 있습니다.**
 
-[![Tests](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml/badge.svg)](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml)
 ![Minecraft Java 1.21.4](https://img.shields.io/badge/Minecraft%20Java-1.21.4-5b8c3e)
 ![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
 ![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)

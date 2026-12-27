@@ -16,15 +16,17 @@ const told = new Map(), cache = new Map();
 /** Tell open viewers once about each new version. */
 function notify(id, version) { if ((told.get(id) || 0) < version) { told.set(id, version); events.emit('event', { type: 'build', id, version }); } }
 
-/** Notice what other OpenCraft processes save, such as the ones an AI tool starts. */
+/** Notice what other OpenCraft processes save, such as the ones an AI tool starts. Returns a function that stops it. */
 export function watch() {
   fs.mkdirSync(DIR, { recursive: true });
   try {
-    fs.watch(HOME, { recursive: true }, (_, f) => {
+    const w = fs.watch(HOME, { recursive: true }, (_, f) => {
       const name = (f || '').normalize('NFC').replace(/\\/g, '/'), m = /^builds\/([^/]+)\/v(\d+)\.json$/.exec(name);
       if (m) setTimeout(() => notify(m[1], +m[2]), 80); else if (name === 'player.json') setTimeout(tell, 80);
-    }).unref();
-  } catch { /* live updates from other processes are optional */ }
+    });
+    w.on('error', () => {}).unref();
+    return () => w.close();
+  } catch { return () => {}; /* live updates from other processes are optional */ }
 }
 
 /** A first look for new players: the example builds, copied once. */
