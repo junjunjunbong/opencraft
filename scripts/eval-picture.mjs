@@ -35,7 +35,8 @@ const id = store.list()[0]?.id;
 if (!id) { console.log(JSON.stringify({ scene, provider, failed: true })); process.exit(1); }
 
 // Score the last version against the truth, after moving it to where it fits best.
-const cells = b => { const [w, , l] = b.size, m = new Map(); for (let i = 0; i < b.blocks.length; i++) if (b.blocks[i] && kindOf(b, i) === 'build') m.set(`${i % w + b.origin[0]},${Math.floor(i / (w * l)) + b.origin[1]},${Math.floor(i / w) % l + b.origin[2]}`, b.palette[b.blocks[i]]); return m; };
+// Ground is y 0 in the true build and in every rebuild. Paths and pools that lie in it are not part of the building.
+const cells = b => { const [w, , l] = b.size, m = new Map(); for (let i = 0; i < b.blocks.length; i++) if (b.blocks[i] && kindOf(b, i) === 'build' && Math.floor(i / (w * l)) + b.origin[1] > 0) m.set(`${i % w + b.origin[0]},${Math.floor(i / (w * l)) + b.origin[1]},${Math.floor(i / w) % l + b.origin[2]}`, b.palette[b.blocks[i]]); return m; };
 /** Only what can be seen from outside counts: walls and roofs, not furniture. */
 function shell(m) {
   const p = [...m.keys()].map(k => k.split(',').map(Number)), lo = [0, 1, 2].map(a => Math.min(...p.map(q => q[a])) - 1), hi = [0, 1, 2].map(a => Math.max(...p.map(q => q[a])) + 1), seen = new Set(), out = new Map(), queue = [lo];

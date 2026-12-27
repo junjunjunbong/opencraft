@@ -80,7 +80,7 @@ function judge(b, n) {
   const f = likeness(picture(n), b.build, session.cameras[n], buildOnly(b.build)); if (!f) return 'The build cannot be seen from the spot of the picture. Check its position.';
   const now = Math.round(f.total * 100), before = Object.entries(store.match(b.id)).sort((x, y) => y[1] - x[1])[0];
   store.match(b.id, b.version, now);
-  return `Match with the picture: ${now} of 100 (colours ${Math.round(f.colour * 100)}, outline ${Math.round(f.outline * 100)}).${before && before[1] > now + 1 ? ` Version ${before[0]} matched better (${before[1]}), so this change made it worse. Continue from that one with base_version ${before[0]}.` : ''}`;
+  return `Match with the picture: ${now} of 100 (colours ${Math.round(f.colour * 100)}, outline ${Math.round(f.outline * 100)}).${before && before[1] > now + 1 ? ` Version ${before[0]} matched better (${before[1]}), so this change made it worse. Continue from that one with base_version ${before[0]}.` : ''}${b.version >= 3 && before && now <= before[1] + 1 ? ' The match no longer improves. If something is still missing, such as the back or the inside, add it in one last edit, then finish.' : ''}`;
 }
 /** What a save returns: laid over the picture when there is one, otherwise a plain view. */
 function result(b, view, from) {
