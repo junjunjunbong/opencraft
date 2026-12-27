@@ -17,7 +17,7 @@ English · [한국어](README.ko.md)
 OpenCraft is a desktop web app and an [MCP](https://modelcontextprotocol.io) server that run on your own computer. The AI you already use does the designing. OpenCraft measures the picture, draws the result, counts the materials and writes files for the game.
 
 > [!NOTE]
-> Early version. The app's screens are in Korean for now; the MCP tools are in English. See [what is not proven yet](#accuracy-and-limits).
+> Early version. See [what is not proven yet](#accuracy-and-limits).
 
 ## One picture in, a full building out
 
@@ -52,7 +52,7 @@ npm install
 npm start
 ```
 
-Your browser opens http://localhost:4180 with two example builds. Click **AI 연결하기** (connect an AI), pick one, and type or paste what you want built.
+Your browser opens http://localhost:4180 with two example builds. Click **Connect an AI**, pick one, and type or paste what you want built. The app is in English, with Korean one click away.
 
 ### Use it from your own AI tool
 

@@ -3,20 +3,21 @@ import { block } from '/src/blocks.js';
 import { tileFor, draw } from '/src/textures.js';
 import { catalog } from '/src/blocks.js';
 import { stackSize } from '/src/items.js';
+import { t, LOCALE } from './lang.js';
 
 export const $ = id => document.getElementById(id);
 export const el = (tag, props = {}, ...kids) => { const { dataset, ...rest } = props, e = Object.assign(document.createElement(tag), rest); Object.assign(e.dataset, dataset); e.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return e; };
-export const num = n => n.toLocaleString('ko-KR');
+export const num = n => n.toLocaleString(LOCALE);
 
 async function answer(r) { const d = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (!r.ok) throw Object.assign(new Error(d.error || 'failed'), { code: d.code }); return d; }
 export const get = async p => answer(await fetch(p));
 export const post = async (p, body = {}) => answer(await fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenCraft': '1' }, body: JSON.stringify(body) }));
 
 let hide;
-export function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(hide); hide = setTimeout(() => { t.hidden = true; }, 4500); }
+export function toast(text) { const e = $('toast'); e.textContent = text; e.hidden = false; clearTimeout(hide); hide = setTimeout(() => { e.hidden = true; }, 4500); }
 
 /** Stacks the way players count them. */
-export const stacks = (item, n) => { const per = stackSize(item), s = Math.floor(n / per), r = n % per; return per > 1 && s ? `${num(s)}세트${r ? ` + ${r}` : ''}` : ''; };
+export const stacks = (item, n) => { const per = stackSize(item), s = Math.floor(n / per), r = n % per; return per > 1 && s ? t(`${num(s)} ${s === 1 ? 'stack' : 'stacks'}${r ? ` + ${r}` : ''}`, `${num(s)}세트${r ? ` + ${r}` : ''}`) : ''; };
 
 // Icons for items that are not blocks: a few simple shapes in the item's colour.
 const SHAPES = {
@@ -72,7 +73,7 @@ export function icon(name) {
 
 /** A window with a title and a close button. */
 export function openDialog(id, title, ...kids) {
-  const d = $(id), close = el('button', { type: 'button', className: 'quiet', textContent: '닫기', onclick: () => d.close() });
+  const d = $(id), close = el('button', { type: 'button', className: 'quiet', textContent: t('Close', '닫기'), onclick: () => d.close() });
   d.replaceChildren(el('header', {}, el('h2', { id: `${id}Title`, textContent: title }), close), el('div', { className: 'inside' }, ...kids));
   if (!d.open) d.showModal();
   d.onclick = e => { if (e.target === d) d.close(); };

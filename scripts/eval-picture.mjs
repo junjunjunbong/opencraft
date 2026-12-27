@@ -27,7 +27,7 @@ if (!fs.existsSync(path.join(out, 'home/builds'))) {
   configure({ id: provider, use: true, ...(model ? { model } : {}) });
   const t0 = Date.now(); let n = 0;
   const finished = new Promise(ok => events.on('event', e => { if (e.type !== 'job') return; for (; n < e.job.steps.length - 1; n++) { const s = e.job.steps[n]; log(`${((Date.now() - t0) / 1000).toFixed(0)}s ${s.kind === 'do' ? `${s.tool} ${s.name || ''}` : `"${(s.text || s.code || '').trim().slice(0, 400)}"`}`); } if (e.job.state !== 'running') ok(e.job); }));
-  await job.start({ text: '이 사진 속 건물을 그대로 지어줘.', images: [{ type: 'image/png', data: png.toString('base64') }] });
+  await job.start({ text: 'Build exactly the building in this picture.', images: [{ type: 'image/png', data: png.toString('base64') }] });
   const j = await finished;
   log(`${((Date.now() - t0) / 1000).toFixed(0)}s ${j.state} ${JSON.stringify(j.error)} ${(j.steps.at(-1)?.text || '').slice(0, 500)}`);
 }

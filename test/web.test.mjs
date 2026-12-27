@@ -18,7 +18,7 @@ const raw = (method, p, headers, body) => new Promise(ok => { const r = http.req
 const worlds = fileURLToPath(new URL('./fixtures/worlds', import.meta.url));
 
 test('new players find the example builds', async () => {
-  assert.deepEqual((await get('api/builds')).map(b => b.name).sort(), ['목조 오두막', '탑이 있는 여관']);
+  assert.deepEqual((await get('api/builds')).map(b => b.name).sort(), ['Inn with a Tower', 'Timber Cottage']);
 });
 test('other websites cannot use the server', async () => {
   const json = { 'Content-Type': 'application/json', 'X-OpenCraft': '1' }, b = '{"mode":"survival"}';
@@ -78,7 +78,7 @@ test('resources can be set, added to and cleared', async () => {
 });
 test('fitting saves a new version and restoring brings the old one back', async () => {
   await post('api/player', { mode: 'survival', items: { spruce_log: 700, cobblestone: 2500, birch_planks: 900, sand: 256, coal: 256, iron_ingot: 64, stone_bricks: 700, andesite: 300 } });
-  const id = encodeURIComponent('탑이-있는-여관'), { body } = await post(`api/builds/${id}/fit`, {});
+  const id = 'inn-with-a-tower', { body } = await post(`api/builds/${id}/fit`, {});
   assert.equal(body.version, 2);
   assert.ok(body.after > body.before + 0.3, `${body.before} -> ${body.after}`);
   assert.equal((await get(`api/builds/${id}`)).swapped, true);
@@ -107,4 +107,10 @@ test('open viewers hear about changes, also from other processes', async () => {
   fs.writeFileSync(path.join(dir, 'v1.json'), JSON.stringify({ name: 'x', parts: [{ name: 'a', ops: [{ type: 'set', at: [0, 0, 0], block: 'stone' }] }] }));
   await wait('"from-elsewhere"');
   await reader.cancel();
+});
+
+test('screens are in English, with Korean beside every text', () => {
+  const read = f => fs.readFileSync(new URL(`../viewer/${f}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('index.html').replace(/data-ko[a-z-]*="[^"]*"/g, ''), /[가-힣]/);
+  for (const f of ['app', 'make', 'items-page', 'ui', 'gui', 'state']) for (const [i, line] of read(`${f}.js`).split('\n').entries()) if (/[가-힣]/.test(line) && !line.includes('.exec(')) assert.match(line, /\bt\(/, `${f}.js:${i + 1} has Korean without English`);
 });

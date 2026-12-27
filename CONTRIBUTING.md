@@ -17,7 +17,8 @@ npm test
 - Add a test for what you fix. Tests must not need an account, a key or the game.
 - Changes to picture reading should help on more than one building. Show the numbers before and after.
 - Do not add game textures, sounds or other files from Minecraft.
-- Text on screen is Korean. Tool descriptions, code and commit messages are English.
+- English is the project's language: code, tools, issues and commit messages.
+- Text on screen is written in English with Korean beside it: `t('Close', '닫기')`. If you do not know Korean, leave the English text in both places and say so.
 
 ## Scoring a model
 

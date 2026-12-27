@@ -76,12 +76,16 @@ function names() {
     index = new Map();
     for (const n of [...itemData().items, ...itemData().others]) for (const s of [n, displayName(n), ko(n)]) if (!index.has(squash(s))) index.set(squash(s), n);
     // Everyday words for the most common things.
-    for (const [s, n] of Object.entries({ 나무: 'oak_log', 원목: 'oak_log', 통나무: 'oak_log', 판자: 'oak_planks', 나무판자: 'oak_planks', 코블: 'cobblestone', 돌벽돌: 'stone_bricks', 철: 'iron_ingot', 금: 'gold_ingot', 구리: 'copper_ingot', 레드스톤: 'redstone', 석영: 'quartz', 잔디: 'grass_block', 양털: 'white_wool', 콘크리트: 'white_concrete', 물: 'water_bucket', 표지판: 'oak_sign', 침대: 'white_bed', 문: 'oak_door', 울타리: 'oak_fence', 다락문: 'oak_trapdoor', iron: 'iron_ingot', gold: 'gold_ingot', wood: 'oak_log', planks: 'oak_planks', cobble: 'cobblestone' })) if (!index.has(squash(s))) index.set(squash(s), n);
+    for (const [s, n] of Object.entries({ 나무: 'oak_log', 원목: 'oak_log', 통나무: 'oak_log', 판자: 'oak_planks', 나무판자: 'oak_planks', 코블: 'cobblestone', 돌벽돌: 'stone_bricks', 철: 'iron_ingot', 금: 'gold_ingot', 구리: 'copper_ingot', 레드스톤: 'redstone', 석영: 'quartz', 잔디: 'grass_block', 양털: 'white_wool', 콘크리트: 'white_concrete', 물: 'water_bucket', 표지판: 'oak_sign', 침대: 'white_bed', 문: 'oak_door', 울타리: 'oak_fence', 다락문: 'oak_trapdoor', iron: 'iron_ingot', gold: 'gold_ingot', wood: 'oak_log', log: 'oak_log', planks: 'oak_planks', cobble: 'cobblestone', copper: 'copper_ingot', quartz: 'quartz', grass: 'grass_block', wool: 'white_wool', concrete: 'white_concrete', water: 'water_bucket', sign: 'oak_sign', bed: 'white_bed', door: 'oak_door', fence: 'oak_fence', trapdoor: 'oak_trapdoor' })) if (!index.has(squash(s))) index.set(squash(s), n);
   }
   return index;
 }
 /** Item id for a Korean name, an English name or an id. */
-export const findItem = text => names().get(squash(text)) || null;
+export function findItem(text) {
+  const all = names(), s = squash(text);
+  // People write "oak logs" and "torches"; the game's names are mostly singular.
+  return all.get(s) || all.get(s.replace(/s$/, '')) || all.get(s.replace(/es$/, '')) || null;
+}
 
 /** Items whose name contains the text, best matches first. */
 export function searchItems(text, n = 8) {
@@ -91,14 +95,14 @@ export function searchItems(text, n = 8) {
   return itemData().items.map(i => [score(i) * 10 + (score(i) ? (/_log$|_stem$|_planks$|^cobble|^stone$/.test(i) ? 0 : /_(wood|hyphae|button|pressure_plate|sign|banner|candle)$|^stripped|^infested|^waxed/.test(i) ? 2 : 1) : 0), ko(i).length, i]).filter(x => x[0] < 90).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(x => x[2]);
 }
 
-/** Reads lists such as "참나무 원목 64, 조약돌 3세트, dirt x120". */
+/** Reads lists such as "64 oak logs, 3 stacks of cobblestone, dirt x120" or "참나무 원목 64, 조약돌 3세트". */
 export function parseItems(text) {
   const items = {}, unknown = [];
   for (const raw of text.split(/[\n;·]+|,(?!\d{3}(?!\d))/).map(s => s.trim()).filter(Boolean)) {
-    const m = /^(.*?)(?:\s+x\s*|\s*[:×*]\s*|\s+|(?<=\D))(\d[\d,.]*)\s*(세트|셋|스택|stacks?|셜커|shulkers?|개|장|묶음)?\s*$/i.exec(raw) || /^(\d[\d,.]*)\s*[x×*]?\s*(.+)$/.exec(raw);
+    const m = /^(.*?)(?:\s+x\s*|\s*[:×*]\s*|\s+|(?<=\D))(\d[\d,.]*)\s*(세트|셋|스택|stacks?|셜커|shulkers?|개|장|묶음)?\s*$/i.exec(raw) || /^(\d[\d,.]*)\s*[x×*]?\s*(?:(stacks?)\s+(?:of\s+)?|(shulkers?(?:\s+box(?:es)?)?)\s+of\s+)?(.+)$/i.exec(raw);
     let name, num = 1, unit = '';
     if (!m) name = raw;
-    else if (/^\d/.test(m[0]) && m.length === 3) [, num, name] = m;
+    else if (m.length === 5) { [, num, , , name] = m; unit = m[2] || m[3] || ''; }
     else [, name, num, unit = ''] = m;
     const item = findItem(name || '');
     if (!item) { unknown.push(raw); continue; }

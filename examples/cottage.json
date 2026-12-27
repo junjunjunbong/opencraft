@@ -1,5 +1,5 @@
 {
- "name": "목조 오두막",
+ "name": "Timber Cottage",
  "seed": 4,
  "palette": {
   "stone": "55%stone_bricks,20%cracked_stone_bricks,15%cobblestone,10%mossy_stone_bricks",
@@ -10,7 +10,7 @@
  },
  "parts": [
   {
-   "name": "땅",
+   "name": "Land",
    "ops": [
     {
      "type": "ground",
@@ -46,7 +46,7 @@
    ]
   },
   {
-   "name": "기초",
+   "name": "Foundation",
    "ops": [
     {
      "type": "box",
@@ -93,7 +93,7 @@
    ]
   },
   {
-   "name": "벽",
+   "name": "Walls",
    "ops": [
     {
      "type": "box",
@@ -226,7 +226,7 @@
    ]
   },
   {
-   "name": "문과 창문",
+   "name": "Doors and windows",
    "ops": [
     {
      "type": "door",
@@ -300,7 +300,7 @@
    ]
   },
   {
-   "name": "지붕",
+   "name": "Roof",
    "ops": [
     {
      "type": "roof",
@@ -340,7 +340,7 @@
    ]
   },
   {
-   "name": "굴뚝",
+   "name": "Chimney",
    "ops": [
     {
      "type": "box",
@@ -391,7 +391,7 @@
    ]
   },
   {
-   "name": "실내",
+   "name": "Interior",
    "ops": [
     {
      "type": "set",
@@ -485,7 +485,7 @@
    ]
   },
   {
-   "name": "정원",
+   "name": "Garden",
    "ops": [
     {
      "type": "tree",

@@ -1,4 +1,6 @@
 // What every part of the viewer looks at. app.js fills it and calls changed() after each change.
+import { t } from './lang.js';
+
 export const S = {
   B: null,          // the open build
   player: { mode: 'creative', items: {}, source: null, strangers: [] },
@@ -11,4 +13,4 @@ export const emit = (name, value) => { for (const f of listeners.get(name) || []
 export const survival = () => S.player.mode === 'survival';
 export const partOn = i => !S.off.has(S.B.parts[i]);
 /** Layer names count from the ground: the first layer above it is 1. */
-export const layerName = y => { if (!S.B.kinds.includes('terrain')) return `${y + 1}층`; const n = y + S.B.origin[1]; return n > 0 ? `${n}층` : n === 0 ? '지면' : `지하 ${-n}층`; };
+export const layerName = y => { if (!S.B.kinds.includes('terrain')) return t(`Layer ${y + 1}`, `${y + 1}층`); const n = y + S.B.origin[1]; return n > 0 ? t(`Layer ${n}`, `${n}층`) : n === 0 ? t('Ground', '지면') : t(`${-n} below ground`, `지하 ${-n}층`); };

@@ -93,6 +93,7 @@ test('creative-only blocks are named', () => {
 test('typed lists are read in Korean and English', () => {
   assert.deepEqual(parseItems('참나무 원목 64, 조약돌 3세트\ndirt x120; 심층암 조약돌: 1,200개, 64 sand, 없는것 5'), { items: { oak_log: 64, cobblestone: 192, dirt: 120, cobbled_deepslate: 1200, sand: 64 }, unknown: ['없는것 5'] });
   assert.deepEqual(parseItems('표지판 2세트, 셜커 상자 2').items, parseItems('참나무 표지판 32, shulker_box 2').items);
+  assert.deepEqual(parseItems('64 oak logs, 3 stacks of cobblestone\nstone bricks x40; 2 stacks dirt, 12 torches, 1 shulker box of sand, 2 shulker boxes, no such thing 5'), { items: { oak_log: 64, cobblestone: 192, stone_bricks: 40, dirt: 128, torch: 12, sand: 1728, shulker_box: 2 }, unknown: ['no such thing 5'] });
   assert.equal(findItem('석재 벽돌'), 'stone_bricks');
   assert.equal(ko('short_grass'), '키 작은 잔디');
   assert.equal(searchItems('가문비나무 판자')[0], 'spruce_planks');

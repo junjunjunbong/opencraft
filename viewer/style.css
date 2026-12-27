@@ -36,6 +36,7 @@ small, .soft { color: var(--soft); font-size: 13px; }
 #facts { display: block; margin: 6px 2px 0; font-size: 13px; color: #33413f; font-variant-numeric: tabular-nums; }
 #game, #modes { display: flex; background: var(--glass); border-radius: 8px; padding: 4px; flex: none; }
 #game button, #modes button { border: 0; background: none; padding: 7px 13px; border-radius: 5px; font-weight: 600; white-space: nowrap; }
+#lang { margin-left: auto; padding: 11px 13px; border: 0; border-radius: 8px; background: var(--glass); font-weight: 600; pointer-events: auto; }
 #game [aria-checked=true], #modes [aria-selected=true] { background: var(--ink); color: #fff; }
 #foot { position: absolute; inset: auto 16px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; pointer-events: none; }
 #ghostBox, #gapBox { background: var(--glass); border-radius: 8px; padding: 10px 14px; display: flex; gap: 8px; align-items: center; font-weight: 600; white-space: nowrap; }
@@ -95,8 +96,6 @@ progress.good::-moz-progress-bar { background: var(--good); }
 .rows .short { color: var(--accent); }
 .rows .good { color: var(--good); }
 .rows li.sub { display: block; font-weight: 700; margin-top: 14px; }
-.rows input { width: 84px; text-align: right; font-weight: 600; border: 1px solid transparent; border-radius: 5px; background: none; padding: 3px 6px; }
-.rows input:hover, .rows input:focus { border-color: var(--line); background: var(--raise); }
 details > summary { cursor: pointer; font-weight: 700; padding: 2px 0; }
 details > summary small { font-weight: 400; margin-left: 6px; }
 details[open] > summary { margin-bottom: 8px; }
@@ -183,7 +182,7 @@ code { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background
   #panel { border-left: 0; border-top: 1px solid var(--line); }
   #bar { inset: 10px 10px auto; } #foot { inset: auto 10px 10px; }
   #facts { display: none; }
-  #builds { font-size: 14px; padding: 8px 10px; } #game button { padding: 6px 9px; font-size: 13px; } #modes button { padding: 7px 10px; }
+  #builds { font-size: 14px; padding: 8px 10px; } #game button { padding: 6px 9px; font-size: 13px; } #lang { padding: 10px; font-size: 13px; } #modes button { padding: 7px 10px; }
   #planBox { display: none; }
   #scrub { right: 10px; } #scrub input { height: 20vh; }
   #step { bottom: 62px; width: calc(100% - 20px); max-width: none; grid-template-columns: 40px minmax(0, 1fr) 40px; }

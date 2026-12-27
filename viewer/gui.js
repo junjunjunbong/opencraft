@@ -3,7 +3,7 @@ import { block, catalog, withProps } from '/src/blocks.js';
 import { shapeOf } from '/src/mesh.js';
 import { tileFor, draw } from '/src/textures.js';
 import { stackSize } from '/src/items.js';
-import { ko } from '/src/names.js';
+import { t, itemName } from './lang.js';
 import { el, itemPixels, num, stacks } from './ui.js';
 
 const FLAT = /(_door|_pane|_bars|^ladder|rail|_sign|_banner|torch|^chain|^vine|lichen|^sculk_vein|^lever|^tripwire)$|^iron_bars$/;
@@ -66,7 +66,7 @@ let tip = null;
 const hideTip = () => { tip?.remove(); tip = null; };
 function showTip(e, s, extra) {
   hideTip();
-  tip = el('div', { className: 'tip' }, el('b', { textContent: ko(s.item) }), el('span', { textContent: `${num(s.count)}개${extra ? `, ${extra}` : ''}` }), el('i', { textContent: `minecraft:${s.item}` }));
+  tip = el('div', { className: 'tip' }, el('b', { textContent: itemName(s.item) }), el('span', { textContent: t(`${num(s.count)}${extra ? `, ${extra}` : ''}`, `${num(s.count)}개${extra ? `, ${extra}` : ''}`) }), el('i', { textContent: `minecraft:${s.item}` }));
   (document.querySelector('dialog[open]') || document.body).append(tip);
   const { width, height } = tip.getBoundingClientRect();
   tip.style.left = `${Math.min(innerWidth - width - 8, e.clientX + 14)}px`;
@@ -84,7 +84,7 @@ export function slotWindow({ title, slots, rows, order, gapBefore = [], pick, no
   const W = 9 * P, H = y + P, c = el('canvas', { width: W * dpr, height: H * dpr, className: 'slots' }), g = c.getContext('2d');
   c.style.width = `${W}px`; c.style.height = `${H}px`;
   c.setAttribute('role', 'img');
-  c.setAttribute('aria-label', `${title}: ${slots.length ? slots.slice(0, 40).map(s => `${ko(s.item)} ${s.count}`).join(', ') : '비어 있음'}`);
+  c.setAttribute('aria-label', `${title}: ${slots.length ? slots.slice(0, 40).map(s => `${itemName(s.item)} ${s.count}`).join(', ') : t('empty', '비어 있음')}`);
   let lit = null;
   const paint = () => {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = false;

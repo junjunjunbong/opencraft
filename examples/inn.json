@@ -1,5 +1,5 @@
 {
- "name": "탑이 있는 여관", "seed": 11,
+ "name": "Inn with a Tower", "seed": 11,
  "palette": {
   "stone": "50%stone_bricks,18%cobblestone,14%andesite,10%mossy_cobblestone,8%cracked_stone_bricks",
   "plaster": "mushroom_stem", "frame": "stripped_dark_oak_log", "post": "dark_oak_log",
@@ -19,22 +19,22 @@
   ]
  },
  "parts": [
-  { "name": "땅", "ops": [
+  { "name": "Land", "ops": [
    { "type": "ground", "from": [-19, -14], "to": [19, 18], "y": 0, "depth": 5 },
    { "type": "path", "points": [[-2, 5], [-2, 9], [1, 13], [1, 18]], "width": 3 },
    { "type": "path", "points": [[-2, 8], [8, 5], [8, 1]], "width": 2 },
    { "type": "cylinder", "center": [12, 10], "radius": 4, "y": [0, 0], "block": "60%sand,40%gravel", "only": "grass_block" },
    { "type": "cylinder", "center": [12, 10], "radius": 3, "y": [0, 0], "block": "water" }
   ]},
-  { "name": "기초", "ops": [
+  { "name": "Foundation", "ops": [
    { "type": "box", "from": [-8, 0, -4], "to": [4, 0, 4], "block": "$floor" },
    { "type": "box", "mode": "walls", "from": [-8, 0, -4], "to": [4, 0, 4], "block": "$stone" }
   ]},
-  { "name": "1층 벽", "ops": [
+  { "name": "Ground floor walls", "ops": [
    { "type": "box", "mode": "walls", "from": [-8, 1, -4], "to": [4, 4, 4], "block": "$stone" },
    { "type": "repeat", "count": 4, "step": [4, 0, 0], "ops": [ { "type": "line", "from": [-8, 1, 5], "to": [-8, 4, 5], "block": "$post" } ] }
   ]},
-  { "name": "탑", "ops": [
+  { "name": "Tower", "ops": [
    { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [0, 12], "block": "$stone", "hollow": true },
    { "type": "cylinder", "center": [8, -1], "radius": 2, "y": [0, 0], "block": "$floor" },
    { "type": "cylinder", "center": [8, -1], "radius": 2, "y": [5, 5], "block": "$floor" },
@@ -42,7 +42,7 @@
    { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [9, 9], "block": "$frame", "hollow": true },
    { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [10, 12], "block": "$plaster", "hollow": true }
   ]},
-  { "name": "2층 바닥과 벽", "ops": [
+  { "name": "Upper floor and walls", "ops": [
    { "type": "box", "from": [-8, 5, -4], "to": [4, 5, 5], "block": "$floor" },
    { "type": "box", "mode": "walls", "from": [-8, 5, -4], "to": [4, 8, 5], "block": "$plaster" },
    { "type": "line", "from": [-8, 5, 5], "to": [4, 5, 5], "block": "$frame" },
@@ -55,7 +55,7 @@
     { "type": "line", "from": [-8, 6, -4], "to": [-8, 8, -4], "block": "$frame" }
    ]}
   ]},
-  { "name": "지붕", "ops": [
+  { "name": "Roof", "ops": [
    { "type": "roof", "axis": "x", "from": [-8, -4], "to": [4, 5], "y": 9, "block": "$roof", "trim": "$trim", "gable": "$plaster" },
    { "type": "cylinder", "center": [8, -1], "radius": 3, "y": [8, 8], "block": "$stone", "hollow": true },
    { "type": "cylinder", "center": [8, -1], "radius": 2, "y": [6, 8], "block": "air" },
@@ -65,17 +65,17 @@
    { "type": "line", "from": [-6, 9, 5], "to": [-6, 10, 5], "block": "$frame" },
    { "type": "line", "from": [-2, 9, 5], "to": [-2, 10, 5], "block": "$frame" }
   ]},
-  { "name": "탑 지붕", "ops": [
+  { "name": "Tower roof", "ops": [
    { "type": "cone", "center": [8, -1], "radius": 4, "y": 13, "height": 9, "block": "$roof", "curve": 0.85, "tip": "lightning_rod" }
   ]},
-  { "name": "굴뚝", "ops": [
+  { "name": "Chimney", "ops": [
    { "type": "box", "from": [-9, 0, -1], "to": [-9, 6, 1], "block": "$stone" },
    { "type": "set", "at": [-9, 7, -1], "block": "stone_brick_stairs[facing=south]" },
    { "type": "set", "at": [-9, 7, 1], "block": "stone_brick_stairs[facing=north]" },
    { "type": "box", "from": [-9, 7, 0], "to": [-9, 15, 0], "block": "$stone" },
    { "type": "set", "at": [-9, 16, 0], "block": "campfire" }
   ]},
-  { "name": "문과 창문", "ops": [
+  { "name": "Doors and windows", "ops": [
    { "type": "door", "at": [-2, 1, 4], "facing": "south", "block": "dark_oak_door" },
    { "type": "window", "at": [-7, 2, 4], "facing": "south", "width": 3, "height": 2 },
    { "type": "window", "at": [1, 2, 4], "facing": "south", "width": 3, "height": 2 },
@@ -96,7 +96,7 @@
    { "type": "window", "at": [11, 10, -2], "facing": "east", "width": 3, "height": 2 },
    { "type": "window", "at": [7, 10, -4], "facing": "north", "width": 3, "height": 2 }
   ]},
-  { "name": "실내", "ops": [
+  { "name": "Interior", "ops": [
    { "type": "set", "at": [[-6, 1, -3], [-5, 2, -3], [-4, 3, -3], [-3, 4, -3], [-2, 5, -3]], "block": "spruce_stairs[facing=east]" },
    { "type": "clear", "from": [-6, 5, -3], "to": [-3, 5, -3] },
    { "type": "line", "from": [-6, 6, -2], "to": [-3, 6, -2], "block": "spruce_fence" },
@@ -117,7 +117,7 @@
    { "type": "set", "at": [6, 10, -1], "block": "cartography_table" },
    { "type": "set", "at": [10, 10, 0], "block": "lantern" }
   ]},
-  { "name": "마당", "kind": "landscape", "ops": [
+  { "name": "Yard", "kind": "landscape", "ops": [
    { "type": "use", "name": "lamp", "at": [-5, 0, 9] },
    { "type": "use", "name": "lamp", "at": [4, 0, 14] },
    { "type": "set", "at": [[-12, 1, 1], [-12, 1, 2], [-13, 1, 1], [-12, 2, 1]], "block": "hay_block" },

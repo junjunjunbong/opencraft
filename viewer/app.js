@@ -3,7 +3,7 @@ import { initItems } from '/src/items.js';
 import { tileFor, draw as texture } from '/src/textures.js';
 import { stepsOf, kindOf, layerOf } from '/src/steps.js';
 import { simulate, CANNOT } from '/src/survival.js';
-import { ko } from '/src/names.js';
+import { t, itemName } from './lang.js';
 import { $, el, icon, num, get, post, toast } from './ui.js';
 import { S, on, emit, survival, partOn, layerName } from './state.js';
 import { createScene } from './scene.js';
@@ -54,13 +54,13 @@ function panels() {
   if (steps && S.steps.length) {
     const s = S.steps[S.step], r = sim?.steps[S.step], short = new Map(r?.lacking.map(l => [l.name, l.count]));
     $('stepTitle').textContent = `${B.partNames[s.part]}, ${layerName(s.y)}`;
-    $('stepInfo').textContent = `${S.step + 1} / ${S.steps.length}단계`;
-    $('stepItems').replaceChildren(...s.items.map(m => el('li', { title: ko(m.name), className: short.has(m.name) ? 'short' : '' }, icon(m.name), `${ko(m.name)} ${m.count}${short.has(m.name) ? ` (${short.get(m.name)}개 모자람)` : ''}`)));
+    $('stepInfo').textContent = t(`Step ${S.step + 1} of ${S.steps.length}`, `${S.step + 1} / ${S.steps.length}단계`);
+    $('stepItems').replaceChildren(...s.items.map(m => el('li', { title: itemName(m.name), className: short.has(m.name) ? 'short' : '' }, icon(m.name), `${itemName(m.name)} ${m.count}${short.has(m.name) ? t(` (${short.get(m.name)} short)`, ` (${short.get(m.name)}개 모자람)`) : ''}`)));
     $('stepState').hidden = !(r && r.done < r.count && Object.keys(S.player.items).length);
-    $('stepState').textContent = r ? `가진 재료로는 이 단계의 ${r.count}개 중 ${r.done}개까지 놓을 수 있습니다.` : '';
+    $('stepState').textContent = r ? t(`What you own covers ${r.done} of the ${r.count} blocks in this step.`, `가진 재료로는 이 단계의 ${r.count}개 중 ${r.done}개까지 놓을 수 있습니다.`) : '';
     $('prev').disabled = S.step === 0; $('next').disabled = S.step === S.steps.length - 1;
     $('stepBar').max = S.steps.length; $('stepBar').value = S.step + 1;
-    $('play').textContent = playing ? '멈추기' : '짓는 과정 재생';
+    $('play').textContent = playing ? t('Stop', '멈추기') : t('Play the build', '짓는 과정 재생');
   }
   for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-selected', b.dataset.mode === S.view);
   for (const b of document.querySelectorAll('#game button')) b.setAttribute('aria-checked', b.dataset.game === S.player.mode);
@@ -105,8 +105,8 @@ function plan(y) {
   for (let x = 0; x <= w; x++) { g.moveTo(x * px + 0.5, 0); g.lineTo(x * px + 0.5, c.height); }
   for (let z = 0; z <= l; z++) { g.moveTo(0, z * px + 0.5); g.lineTo(c.width, z * px + 0.5); }
   g.stroke();
-  $('planTitle').textContent = `${layerName(y)} 평면도 (위쪽이 북쪽)`;
-  if (!planState || planState.y !== y) $('planHover').textContent = '칸을 가리키면 블록 이름이 나옵니다';
+  $('planTitle').textContent = t(`${layerName(y)}: floor plan, north is up`, `${layerName(y)} 평면도 (위쪽이 북쪽)`);
+  if (!planState || planState.y !== y) $('planHover').textContent = t('Point at a square to see its block', '칸을 가리키면 블록 이름이 나옵니다');
   planState = { y, W, L, x0, z0, w, l };
 }
 $('plan').onpointermove = e => {
@@ -114,24 +114,24 @@ $('plan').onpointermove = e => {
   const r = e.target.getBoundingClientRect(), { y, W, L, x0, z0, w, l } = planState, k = Math.min(r.width / w, r.height / l), x = Math.floor((e.clientX - r.left - (r.width - w * k) / 2) / k), z = Math.floor((e.clientY - r.top - (r.height - l * k) / 2) / k);
   if (x < 0 || z < 0 || x >= w || z >= l) return;
   const i = (y * L + z + z0) * W + x + x0, id = S.B.blocks[i];
-  $('planHover').textContent = id && visible(i) ? `${ko(block(S.B.palette[id]).name)} (왼쪽에서 ${x + 1}, 위에서 ${z + 1})${lacking()?.(i) ? ', 재료 모자람' : ''}` : '빈칸';
+  $('planHover').textContent = id && visible(i) ? t(`${itemName(block(S.B.palette[id]).name)} (${x + 1} from the left, ${z + 1} from the top)${lacking()?.(i) ? ', not enough' : ''}`, `${itemName(block(S.B.palette[id]).name)} (왼쪽에서 ${x + 1}, 위에서 ${z + 1})${lacking()?.(i) ? ', 재료 모자람' : ''}`) : t('Empty', '빈칸');
 };
 
 // Parts tab --------------------------------------------------------------------
-const KIND = { lantern: '랜턴이 매달리거나 놓일 곳이 없습니다', 'door-floor': '문 아래에 바닥이 없습니다', 'door-blocked': '문 앞이 블록으로 막혀 있습니다', plant: '식물이 흙 위에 있지 않습니다', 'wall-mounted': '벽에 붙일 블록이 뒤에 없습니다', falling: '모래나 자갈이 떨어집니다', floating: '공중에 떠 있는 부분이 있습니다' };
+const KIND = { lantern: t('A lantern has nothing to hang from or stand on', '랜턴이 매달리거나 놓일 곳이 없습니다'), 'door-floor': t('There is no floor under a door', '문 아래에 바닥이 없습니다'), 'door-blocked': t('A door is blocked', '문 앞이 블록으로 막혀 있습니다'), plant: t('A plant is not on soil', '식물이 흙 위에 있지 않습니다'), 'wall-mounted': t('Something on a wall has no block behind it', '벽에 붙일 블록이 뒤에 없습니다'), falling: t('Sand or gravel will fall', '모래나 자갈이 떨어집니다'), floating: t('Something floats in the air', '공중에 떠 있는 부분이 있습니다') };
 let ground = false;
 function drawParts() {
   const { B } = S, id = encodeURIComponent(B.id), counts = B.partNames.map(() => 0), out = [], sec = (t, ...kids) => out.push(el('section', {}, el('div', { className: 'head' }, el('h2', { textContent: t })), ...kids)), newest = B.versions.at(-1);
   for (let i = 0; i < B.blocks.length; i++) if (B.blocks[i]) counts[B.parts[i]]++;
-  if (B.warnings.length) sec('확인할 점', ...B.warnings.map(w => el('p', { className: 'warn', textContent: `${KIND[w.kind] || w.text}${w.count > 1 ? ` (${w.count}곳)` : ''}` })));
-  sec('보일 부분', el('ul', { className: 'rows' }, ...B.partNames.map((n, i) => { const c = el('input', { type: 'checkbox', checked: !S.off.has(i), id: `part${i}`, onchange: () => { c.checked ? S.off.delete(i) : S.off.add(i); recount(); refresh(); } }); return el('li', {}, c, el('label', { htmlFor: `part${i}`, textContent: n }), el('span', { className: 'n soft', textContent: num(counts[i]) })); })));
-  if (B.versions.length > 1) sec('버전', el('div', { className: 'actions', style: 'margin:0' }, el('select', { className: 'plain', ariaLabel: '버전 고르기', onchange: e => open(B.id, true, +e.target.value) }, ...[...B.versions].reverse().map(v => el('option', { value: v, selected: v === B.version, textContent: v === newest ? `버전 ${v} (최신)` : `버전 ${v}` }))),
-    B.version !== newest ? el('button', { type: 'button', className: 'main', textContent: '이 버전으로 되돌리기', onclick: async () => { await post(`/api/builds/${id}/restore`, { version: B.version }); toast(`버전 ${B.version}의 모습으로 되돌렸습니다`); } }) : null));
-  const file = { litematic: ['Litematica', survival() ? '게임 안에서 홀로그램을 보며 직접 짓습니다. 서바이벌에 가장 알맞습니다.' : '게임 안에서 홀로그램을 보며 짓습니다.'], datapack: ['데이터팩', '모드 없이 명령어 한 줄로 지어줍니다. 치트가 켜져 있어야 합니다.'], schem: ['WorldEdit', '붙여넣기 한 번으로 짓습니다. WorldEdit이 필요합니다.'] };
+  if (B.warnings.length) sec(t('Worth checking', '확인할 점'), ...B.warnings.map(w => el('p', { className: 'warn', textContent: `${KIND[w.kind] || w.text}${w.count > 1 ? t(` (${w.count} places)`, ` (${w.count}곳)`) : ''}` })));
+  sec(t('Parts to show', '보일 부분'), el('ul', { className: 'rows' }, ...B.partNames.map((n, i) => { const c = el('input', { type: 'checkbox', checked: !S.off.has(i), id: `part${i}`, onchange: () => { c.checked ? S.off.delete(i) : S.off.add(i); recount(); refresh(); } }); return el('li', {}, c, el('label', { htmlFor: `part${i}`, textContent: n }), el('span', { className: 'n soft', textContent: num(counts[i]) })); })));
+  if (B.versions.length > 1) sec(t('Versions', '버전'), el('div', { className: 'actions', style: 'margin:0' }, el('select', { className: 'plain', ariaLabel: t('Choose a version', '버전 고르기'), onchange: e => open(B.id, true, +e.target.value) }, ...[...B.versions].reverse().map(v => el('option', { value: v, selected: v === B.version, textContent: v === newest ? t(`Version ${v} (newest)`, `버전 ${v} (최신)`) : t(`Version ${v}`, `버전 ${v}`) }))),
+    B.version !== newest ? el('button', { type: 'button', className: 'main', textContent: t('Go back to this version', '이 버전으로 되돌리기'), onclick: async () => { await post(`/api/builds/${id}/restore`, { version: B.version }); toast(t(`Back to how version ${B.version} looked`, `버전 ${B.version}의 모습으로 되돌렸습니다`)); } }) : null));
+  const file = { litematic: ['Litematica', survival() ? t('Build it yourself along a hologram in the game. Best for survival.', '게임 안에서 홀로그램을 보며 직접 짓습니다. 서바이벌에 가장 알맞습니다.') : t('Build along a hologram in the game.', '게임 안에서 홀로그램을 보며 짓습니다.')], datapack: [t('Data pack', '데이터팩'), t('One command builds it, no mods needed. Cheats must be on.', '모드 없이 명령어 한 줄로 지어줍니다. 치트가 켜져 있어야 합니다.')], schem: ['WorldEdit', t('One paste builds it. Needs WorldEdit.', '붙여넣기 한 번으로 짓습니다. WorldEdit이 필요합니다.')] };
   const world = S.player.source?.type === 'world' ? S.player.source : null, how = el('div');
-  sec('게임으로 가져가기', el('div', { className: 'choices' }, ...(survival() ? ['litematic', 'datapack', 'schem'] : ['datapack', 'schem', 'litematic']).map(f => el('a', { className: 'choice', style: 'display:block;padding:10px 14px;color:inherit;text-decoration:none;font-weight:600', href: `/api/builds/${id}/export?format=${f}&v=${B.version}${ground ? '&ground=1' : ''}` }, file[f][0], el('small', { style: 'display:block;font-weight:400', textContent: file[f][1] })))),
-    el('label', { style: 'display:flex;gap:8px;align-items:center;margin-top:10px' }, el('input', { type: 'checkbox', checked: ground, onchange: e => { ground = e.target.checked; drawParts(); } }), '땅까지 함께 넣기'),
-    world ? el('div', { className: 'actions' }, el('button', { type: 'button', className: 'plain', textContent: `“${world.name}” 월드에 데이터팩 넣기`, onclick: async () => { try { const r = await post(`/api/builds/${id}/place`, { version: B.version }); how.replaceChildren(el('p', { style: 'margin-top:10px', textContent: '넣었습니다. 게임에서 지을 자리 앞에 북쪽을 보고 서서 차례로 입력하세요. 건물이 들어갈 자리에 있던 블록은 지워집니다.' }), ...r.commands.map(c => el('p', {}, el('code', { textContent: c })))); } catch (e) { toast(e.message); } } })) : null, how);
+  sec(t('Take it into the game', '게임으로 가져가기'), el('div', { className: 'choices' }, ...(survival() ? ['litematic', 'datapack', 'schem'] : ['datapack', 'schem', 'litematic']).map(f => el('a', { className: 'choice', style: 'display:block;padding:10px 14px;color:inherit;text-decoration:none;font-weight:600', href: `/api/builds/${id}/export?format=${f}&v=${B.version}${ground ? '&ground=1' : ''}` }, file[f][0], el('small', { style: 'display:block;font-weight:400', textContent: file[f][1] })))),
+    el('label', { style: 'display:flex;gap:8px;align-items:center;margin-top:10px' }, el('input', { type: 'checkbox', checked: ground, onchange: e => { ground = e.target.checked; drawParts(); } }), t('Include the land', '땅까지 함께 넣기')),
+    world ? el('div', { className: 'actions' }, el('button', { type: 'button', className: 'plain', textContent: t(`Add the data pack to “${world.name}”`, `“${world.name}” 월드에 데이터팩 넣기`), onclick: async () => { try { const r = await post(`/api/builds/${id}/place`, { version: B.version }); how.replaceChildren(el('p', { style: 'margin-top:10px', textContent: t('Added. In the game, stand in front of the spot, face north and type these in order. Blocks already in that space are cleared.', '넣었습니다. 게임에서 지을 자리 앞에 북쪽을 보고 서서 차례로 입력하세요. 건물이 들어갈 자리에 있던 블록은 지워집니다.') }), ...r.commands.map(c => el('p', {}, el('code', { textContent: c })))); } catch (e) { toast(e.message); } } })) : null, how);
   $('parts').replaceChildren(...out);
 }
 
@@ -147,7 +147,7 @@ function play() {
   const rich = i => !S.sim || S.sim.steps[i].done >= S.sim.steps[i].count, owns = Object.keys(S.player.items).length;
   if (S.step >= S.steps.length - 1 || (S.sim && owns && !rich(S.step))) S.step = 0;
   playing = setInterval(() => {
-    if (S.sim && owns && !rich(S.step) && !S.steps[S.step].late) { halt(); toast('가진 재료로는 여기까지 지을 수 있습니다'); } else if (S.step >= S.steps.length - 1) halt(); else S.step++;
+    if (S.sim && owns && !rich(S.step) && !S.steps[S.step].late) { halt(); toast(t('This is as far as your materials go', '가진 재료로는 여기까지 지을 수 있습니다')); } else if (S.step >= S.steps.length - 1) halt(); else S.step++;
     refresh();
   }, Math.max(70, Math.min(420, 14000 / S.steps.length)));
   refresh();
@@ -159,7 +159,7 @@ function fitPicture() { const p = $('refPic'); if (!overlay || !p.naturalWidth) 
 /** Look from where the picture was taken, with the picture on top. */
 async function lay() {
   const p = $('refPic');
-  try { await p.decode(); } catch { return toast('사진을 열지 못했습니다'); }
+  try { await p.decode(); } catch { return toast(t('Could not open the picture', '사진을 열지 못했습니다')); }
   halt(); S.view = 'all'; overlay = true;
   scene.pose(S.B.camera, p.naturalWidth / p.naturalHeight);
   $('over').src = p.src; $('over').hidden = $('blend').hidden = false; $('ref').hidden = $('foot').hidden = true;
@@ -221,7 +221,7 @@ async function open(id, keep, version) {
   recount();
   if (!sized) aim(!same);
   document.title = `${d.name} - OpenCraft`;
-  $('facts').textContent = `${d.size[0]} × ${d.size[2]}칸, 높이 ${d.size[1]}, 블록 ${num(d.count)}개`;
+  $('facts').textContent = t(`${d.size[0]} × ${d.size[2]}, ${d.size[1]} high, ${num(d.count)} blocks`, `${d.size[0]} × ${d.size[2]}칸, 높이 ${d.size[1]}, 블록 ${num(d.count)}개`);
   const laid = overlay;
   if (laid) unlay(true);
   $('ref').hidden = !d.hasReference;
