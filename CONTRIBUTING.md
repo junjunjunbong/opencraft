@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports, captures that come out wrong, and pull requests are welcome.
+Bug reports, captures that come out wrong, and pull requests are welcome. What you contribute is released under the project's [MIT license](LICENSE).
 
 ## Reporting a picture that came out wrong
 

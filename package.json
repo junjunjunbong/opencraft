@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Turn words, blueprints or screenshots into Minecraft builds you can take apart, simulate and follow",
+  "license": "MIT",
   "keywords": [
     "minecraft",
     "mcp",

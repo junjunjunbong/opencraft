@@ -7,6 +7,7 @@
 ![Minecraft Java 1.21.4](https://img.shields.io/badge/Minecraft%20Java-1.21.4-5b8c3e)
 ![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
 ![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 English · [한국어](README.ko.md)
 
@@ -138,6 +139,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
 ## Credits
 
 Block data comes from [minecraft-data](https://github.com/PrismarineJS/minecraft-data), recipes and tags from [mcmeta](https://github.com/misode/mcmeta). The 3D view uses [three.js](https://threejs.org). Block textures are drawn by code; no game textures are included.
+
+## License
+
+[MIT](LICENSE). Minecraft itself, its name and its data belong to Mojang and Microsoft.
 
 ---
 

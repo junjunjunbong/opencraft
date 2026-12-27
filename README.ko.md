@@ -7,6 +7,7 @@
 ![Minecraft Java 1.21.4](https://img.shields.io/badge/Minecraft%20Java-1.21.4-5b8c3e)
 ![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
 ![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [English](README.md) · 한국어
 
@@ -113,6 +114,10 @@ npm test
 ## 출처
 
 블록 데이터는 [minecraft-data](https://github.com/PrismarineJS/minecraft-data), 제작법은 [mcmeta](https://github.com/misode/mcmeta), 3D 화면은 [three.js](https://threejs.org)를 씁니다. 블록 무늬는 코드로 그린 것이며 게임의 텍스처는 들어 있지 않습니다.
+
+## 라이선스
+
+[MIT](LICENSE)입니다. 누구나 자유롭게 쓰고, 고치고, 나눌 수 있습니다. 마인크래프트 자체와 그 이름, 데이터의 권리는 Mojang과 Microsoft에 있습니다.
 
 ---
 
