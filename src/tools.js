@@ -85,6 +85,7 @@ function judge(b, n) {
   store.match(b.id, b.version, now);
   // Models like to go on polishing. Each round costs a minute or more and hardly ever helps after the first.
   const next = !before && now < 80 ? 'That is not close yet. Compare the two pictures. When a body is wrong or missing, call create_build again with read_walls for that wall only, pointed at more exactly; otherwise put it right with one edit_build.'
+    : !before && session.read[n] && !session.read[n].some(p => p.name === 'Door') ? 'That is close, but no door was found. If the picture shows one, add it with one edit_build: a new part with a door op, `at` its lower half, on the block layer and in the column of the rows above where you see it. Then finish.'
     : !before ? 'That is close, so finish now with your answer, and offer to furnish the inside or change things. Only when the pictures plainly show a wrong block or a missing part, put that right first in one edit_build: parts with new names lie on top of what is there, so there is no need to read the spec or to look again.'
     : worse ? `Version ${before[0]} matched better (${before[1]}), so this change made it worse. If you know why, one more edit with base_version ${before[0]}. Otherwise finish: the best version is kept.`
       : b.version >= 3 ? 'Finish now with your answer. Further rounds do not help.' : 'Finish now, unless a whole part of the building is still missing or in the wrong place.';

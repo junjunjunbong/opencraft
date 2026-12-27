@@ -129,25 +129,25 @@ Every edge in Minecraft runs in one of three directions. OpenCraft uses that to 
 
 The first version, before any AI corrects it, scored against the known answer:
 
-| Picture | Blocks in the right place |
-| --- | ---: |
-| Farmhouse and modern house, pointed at in 18 slightly different ways | 97 to 100% |
-| The same two with sunset, dusk, glare, fog, heavy compression, or the hotbar and hand in view | 88 to 100% |
-| Cut out of a larger picture | 90 and 98% |
-| Field of view turned up to 90 | 97 and 66% |
-| House with two extensions, house with a tower | 92 and 100% |
-| L-shaped house | 82% |
-| Inn with a round tower, castle with four towers | 32 and 23% |
-| House mostly hidden behind trees | 22 and 23% |
+| Picture | Blocks in the right place | Door |
+| --- | ---: | --- |
+| Farmhouse and modern house, pointed at in 18 slightly different ways | 97 to 100% | right in all 18 |
+| The same two with sunset, dusk, glare, fog, heavy compression, or the hotbar and hand in view | 88 to 100% | right in 10 of 14, in fog the wrong wood |
+| Cut out of a larger picture | 90 and 98% | right |
+| Field of view turned up to 90 | 97 and 60% | right |
+| House with two extensions, house with a tower | 92 and 100% | right |
+| L-shaped house | 82% | right |
+| Inn with a round tower, castle with four towers | 23 and 23% | wrong; the castle has none |
+| House mostly hidden behind trees | 24 and 19% | not found |
 
-"Blocks in the right place" is the overlap of all outer blocks, hidden sides included, whatever their material. These pictures were used while tuning, so expect less from others. On 16 random houses that were not, the main building was exactly right in 15 and off by two blocks in depth in one; the door was right in 12.
+"Blocks in the right place" is the overlap of all outer blocks, hidden sides included, whatever their material. Of these, the modern house in plain daylight gets all materials right, the farmhouse about three in four: its cobblestone is read as stone bricks. These pictures were used while tuning, so expect less from others. On 16 random houses that were not, the main building was exactly right in 15 and off by two blocks in depth in one. On 24 more, the door was right in 23, and 76% of the window blocks in view were found.
 
-Most of the wait is the AI thinking: with Grok the modern house took 6 minutes from picture to answer.
+Most of the wait is the AI thinking: four runs with Grok took between one and a half and six minutes from picture to answer.
 
 Not proven yet:
 
 - **Real game screenshots.** All of the above were drawn by OpenCraft. Shaders and resource packs may lower the scores.
-- **Small annexes.** On the same 16 houses 3 of 9 attached parts were exactly right. Four of the others were almost out of sight; the rest were a block or two off. When a draft does not match the picture, the AI is told to point again.
+- **Small annexes.** On the 16 houses 3 of 9 attached parts were exactly right. Four of the others were almost out of sight; the rest were a block or two off. When a draft does not match the picture, the AI is told to point again.
 - **Block names in fog.** The shape is right, but pale colours are easily mistaken.
 - **Hidden sides** are a guess. No single picture shows them.
 - **Loading exports in the game.** The files are checked by tests, not yet in a running copy of Minecraft.

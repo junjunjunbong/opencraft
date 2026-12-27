@@ -94,7 +94,8 @@ export function readWalls(walls) {
     const v = lab(k.rgb.map(x => x / light)), framed = Math.abs(k.ring - 1) > 0.07;
     return list.map(b => {
       let d = 99; for (const l of b.looks) { const up = v[0] - l[0]; d = Math.min(d, Math.hypot(up * (up > 0 ? 0.8 : 0.45), v[1] - l[1], v[2] - l[2])); } // darker may be shade, brighter may not
-      return d + Math.min(5, Math.abs(k.rough - b.rough) * 22) + (k.plain || b.glass ? 0 : Math.abs(k.lines - b.lines) * 6) + b.odd + (b.glass ? (framed ? 0 : 5) : framed && k.ring > 1.12 ? 3 : 0);
+      // Behind glass there is always something to see, so what is quite even is no glass.
+      return d + (b.glass && k.rough < 0.035 ? 3 : 0) + Math.min(5, Math.abs(k.rough - b.rough) * 22) + (k.plain || b.glass ? 0 : Math.abs(k.lines - b.lines) * 6) + b.odd + (b.glass ? (framed ? 0 : 5) : framed && k.ring > 1.12 ? 3 : 0);
     });
   };
   const all = read.flatMap((w, n) => w.kinds.map(k => ({ k, n, weight: Math.sqrt(k.list.length) }))); if (!all.length) return null;

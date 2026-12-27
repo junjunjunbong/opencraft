@@ -13,6 +13,8 @@ import { lab } from './walls.js';
 export function chimneys(img, cam0, bodies) {
   // Small things need a sharper copy of the picture, with room above the roofs.
   const S = stage(img, cam0, bodies.map(b => ({ ...b, y: [b.y[0], b.y[1] + (/gable|hip/.test(b.roof.style) ? Math.ceil((b.roof.style === 'gable-z' ? b.x[1] - b.x[0] : b.z[1] - b.z[0]) / 2) * (b.roof.steep ? 2 : 1) : 0) + 4] })), 26000), { w, h, n, box, cam, rgb, away } = S, aspect = S.img.w / S.img.h, found = [], at = p => { const [u, v] = project(cam, p, aspect); return [((u - box[0]) / (box[2] - box[0])) * w, ((v - box[1]) / (box[3] - box[1])) * h]; };
+  // A stack beside the house has to show more clearly, with sky above it. What ends in front of a roof is a corner or a shadow.
+  const inside = (x, z, W, D) => bodies.some(b => x < b.x[1] && x + W > b.x[0] && z < b.z[1] && z + D > b.z[0]), sky = (x, y, z, W, D) => [0.2, 0.5, 0.8].filter(q => { const p = at([x + W * q, y, z + D / 2]), X = Math.round(p[0]), Y = Math.round(p[1]) - 3; return X >= 0 && Y >= 0 && X < w && Y < h && S.seen[Y * w + X]; }).length < 2;
   for (let turn = 0; turn < 3; turn++) {
     const all = [...bodies, ...found], { e, mid } = misfit(S, all, true), odd = new Uint8Array(n), [fx, fy, fz] = S.from, [dx, dy, dz] = S.dim;
     // A chimney rises above every roof next to it. What does not is a beam or a shadow on a wall.
@@ -35,7 +37,7 @@ export function chimneys(img, cam0, bodies) {
       const top = Y => { const c = [[x, z], [x + W, z], [x, z + D], [x + W, z + D]].map(([p, q]) => at([p, Y, q])); return { t: Math.min(...c.map(p => p[1])), l: Math.min(...c.map(p => p[0])), r: Math.max(...c.map(p => p[0])) }; };
       let Y = b.y[1] + 1; while (Y < b.y[1] + 16 && Math.abs(top(Y + 1).t - s.t) < Math.abs(top(Y).t - s.t)) Y++;
       const roof = above(x, z, W, D), unit = Math.abs(at([x + 1, Y, z])[0] - at([x, Y, z])[0]) || 1, m = top(Y); if (Math.abs(m.l - s.l) > unit * 0.75 || Math.abs(m.r - s.r) > unit * 0.75) continue;
-      for (const y of [Y - 1, Y, Y + 1]) { if (y <= b.y[1] + 1 || y <= roof) continue; const c = { x: [x, x + W], y: [b.y[0], y], z: [z, z + D], roof: { style: 'none', over: 0, steep: 0 }, chimney: true }, gain = e - misfit(S, [...all, c]) - W * D * 0.5; if (gain > Math.max(16, s.n * 0.35) && gain > (best?.gain || 0)) best = { gain, c }; }
+      for (const y of [Y - 1, Y, Y + 1]) { if (y <= b.y[1] + 1 || y <= roof) continue; const c = { x: [x, x + W], y: [b.y[0], y], z: [z, z + D], roof: { style: 'none', over: 0, steep: 0 }, chimney: true }, gain = e - misfit(S, [...all, c]) - W * D * 0.5; if (gain > Math.max(16, s.n * 0.35) && gain > (best?.gain || 0) && (inside(x, z, W, D) || (gain > 32 && sky(x, y, z, W, D)))) best = { gain, c }; }
     }
     if (!best) break; found.push(best.c);
   }
@@ -157,10 +159,29 @@ export function railings(img, cam, parts, bodies, clean = () => parts) {
   return out;
 }
 
+/** What a wall is mostly made of. The same block in light and in shade counts as one. */
+const mainOf = rows => { const c = new Map(); for (const k of rows.flat()) if (k && !/glass/.test(k.name)) c.set(k.name, (c.get(k.name) || 0) + 1); return [...c].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+
 const DOORS = ['oak', 'spruce', 'birch', 'dark_oak', 'jungle', 'acacia', 'mangrove', 'cherry', 'iron'];
 let leaves = null;
 /** Both halves of every door as small pictures, 16 wide and 32 high. */
 const doorPictures = () => (leaves ||= DOORS.flatMap(wood => { try { const px = new Float32Array(16 * 32 * 3); for (const [k, half] of ['upper', 'lower'].entries()) { const t = draw(tileFor(block(`${wood}_door[half=${half},facing=north]`), 'front')); for (let o = 0; o < 256; o++) for (let c = 0; c < 3; c++) px[(k * 256 + o) * 3 + c] = t[o * 4 + c]; } return [{ block: `${wood}_door`, px }]; } catch { return []; } }));
+
+/** The same pictures as they look from afar: bx and by say how many of their pixels fall on one pixel of the photo. */
+function blurred(pics, bx, by) {
+  const tent = b => { const r = Math.ceil(b) - 1, l = []; for (let i = -r; i <= r; i++) l.push([i, 1 - Math.abs(i) / b]); return l; }, X = tent(Math.max(1, bx)), Y = tent(Math.max(1, by)); if (X.length + Y.length === 2) return pics;
+  return pics.map(({ block, px }) => {
+    const out = new Float32Array(px.length);
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) { let n = 0; const s = [0, 0, 0]; for (const [j, q] of Y) for (const [i, p] of X) { const u = x + i, v = y + j; if (u < 0 || v < 0 || u > 15 || v > 31) continue; const o = (v * 16 + u) * 3, k = p * q; n += k; for (let c = 0; c < 3; c++) s[c] += px[o + c] * k; } for (let c = 0; c < 3; c++) out[(y * 16 + x) * 3 + c] = s[c] / n; }
+    return { block, px: out };
+  });
+}
+
+/**
+ * e: how far a spot is from the picture of a door, wall: from the wall around it, flatly: from being of one colour. A dark
+ * panel differs from its wall as much as a door does, but it is plainer than one. The limits come from houses with a known answer.
+ */
+const isDoor = ({ e, wall, flatly, gain }) => e < 18 && gain > 6 && e < wall * 0.65 && e < flatly * 0.85;
 
 /**
  * The likeliest door. Every wall that stands on the ground is laid flat; there a door is two cells on top of each other that
@@ -168,38 +189,58 @@ const doorPictures = () => (leaves ||= DOORS.flatMap(wood => { try { const px = 
  * does no harm. Returns { at, facing, block } or null.
  */
 export function findDoor(img, cam, walls, reads, bodies) {
-  const own = bodies.filter(b => !b.chimney), low = Math.min(...own.map(b => b.y[0])), P = 16, pics = doorPictures(); let best = null;
+  const own = bodies.filter(b => !b.chimney), low = Math.min(...own.map(b => b.y[0])), P = 16, aspect = img.w / img.h; let best = null;
   walls.forEach((w, n) => {
     const body = bodies[w.body]; if (!body || body.chimney || body.y[0] !== low) return;
     const W = w.across[1] - w.across[0], H = w.up[1] - w.up[0], M = 5, flat = flatten(img, cam, w.axis, w.value, [w.across[0] - 1, w.across[1] + 1], [w.up[0] - 1, w.up[1] + 1], P), seen = (i, j) => !w.mask || w.mask[j * W + i], glass = (i, j) => /glass/.test(reads[n].rows[j]?.[i]?.name || '');
+    const day = reads[n].light, mid = [w.across[0] + W / 2, low + 1], spot = (p, y) => project(cam, w.axis === 'z' ? [p, y, w.value] : [w.value, y, p], aspect), [m, r, u] = [spot(...mid), spot(mid[0] + 1, mid[1]), spot(mid[0], mid[1] + 1)], pics = blurred(doorPictures(), P / Math.max(1, Math.hypot((r[0] - m[0]) * img.w, (r[1] - m[1]) * img.h)), P / Math.max(1, Math.hypot((u[0] - m[0]) * img.w, (u[1] - m[1]) * img.h)));
     /** The two cells whose lower one is column i, moved by a few pixels, as colours. */
     const patch = (i, j, dx = 0, dy = 0) => { const out = new Float32Array(P * 2 * P * 3); for (let y = 0; y < 2 * P; y++) for (let x = 0; x < P; x++) { const o = ((j * P + y + dy) * flat.w + (i + 1) * P + x + dx) * 3; for (let c = 0; c < 3; c++) out[(y * P + x) * 3 + c] = flat.f[o + c]; } return out; };
     for (const y of [low, low + 1]) {
       const j = w.up[1] - 1 - y, all = []; if (j < 1) continue;
-      for (let i = 0; i < W; i++) if (seen(i, j) && seen(i, j - 1) && !glass(i, j)) all.push({ i, p: patch(i, j) });
+      for (let i = 0; i < W; i++) if (seen(i, j) && seen(i, j - 1)) all.push({ i, p: patch(i, j), known: reads[n].rows[j]?.[i] && !glass(i, j) });
       if (all.length < 3) continue;
-      // What the wall itself looks like here: the middle of all columns, pixel by pixel.
-      const plain = new Float32Array(P * 2 * P * 3), l = []; for (let o = 0; o < plain.length; o++) { l.length = 0; for (const a of all) if (Number.isFinite(a.p[o])) l.push(a.p[o]); l.sort((a, b) => a - b); plain[o] = l[l.length >> 1] ?? 0; }
+      // What the wall itself looks like here: the middle of all columns, pixel by pixel. The ends may be posts.
+      const solid = all.filter(a => a.known), inner = solid.filter(a => a.i && a.i < W - 1), row = inner.length > 2 ? inner : solid.length > 2 ? solid : all, plain = new Float32Array(P * 2 * P * 3), l = []; for (let o = 0; o < plain.length; o++) { l.length = 0; for (const a of row) if (Number.isFinite(a.p[o])) l.push(a.p[o]); l.sort((a, b) => a - b); plain[o] = l[l.length >> 1] ?? 0; }
       const off = (p, q, gain, from, to) => { let e = 0, k = 0; for (let o = from; o < to; o++) { const v = p[o]; if (!Number.isFinite(v)) continue; e += Math.min(70, Math.abs(v - q[o] * gain)); k++; } return k > (to - from) * 0.7 ? e / k : 99; }, half = P * P * 3;
-      const usual = all.map(a => off(a.p, plain, 1, 0, 2 * half)).sort((a, b) => a - b)[all.length >> 1];
+      /** How far the patch is from being all of one colour, above and below. */
+      const even = p => { let e = 0, k = 0; for (const [from, to] of [[0, half], [half, 2 * half]]) { const m = [0, 0, 0]; let q = 0; for (let o = from; o < to; o += 3) if (Number.isFinite(p[o])) { q++; for (let c = 0; c < 3; c++) m[c] += p[o + c]; } for (let o = from; o < to; o++) if (Number.isFinite(p[o])) { e += Math.min(70, Math.abs(p[o] - m[o % 3] / q)); k++; } } return k ? e / k : 0; };
+      const usual = row.map(a => off(a.p, plain, 1, 0, 2 * half)).sort((a, b) => a - b)[row.length >> 1];
       for (const { i } of all) {
-        if (i === 0 || i === W - 1) continue; const own = patch(i, j), upper = off(own, plain, 1, 0, half), lower = off(own, plain, 1, half, 2 * half); if (Math.min(upper, lower) < Math.max(4, usual * 1.15)) continue;
+        if (i === 0 || i === W - 1) continue;
+        // Where both neighbours are alike, they tell better than the whole wall what would be there without a door.
+        const sides = [i - 1, i + 1].map(c => all.find(a => a.i === c && a.known)), alike = sides[0] && sides[1] && off(sides[0].p, sides[1].p, 1, 0, 2 * half) < 9, bare = alike ? sides[0].p.map((v, o) => (v + sides[1].p[o]) / 2) : plain;
+        const own = patch(i, j), upper = off(own, bare, 1, 0, half), lower = off(own, bare, 1, half, 2 * half); if (Math.min(upper, lower) < Math.max(4, alike ? 0 : usual * 1.15)) continue;
         // Beside a door comes wall, except where two doors stand together, and above it as well.
-        const next = [i - 1, i + 1].map(c => { const a = all.find(a => a.i === c); return a ? off(a.p, plain, 1, 0, 2 * half) : 0; }); if (next.every(v => v > (upper + lower) * 0.4)) continue;
+        if (!alike && sides.every(a => a && off(a.p, plain, 1, 0, 2 * half) > (upper + lower) * 0.4)) continue;
+        let top = null;
         for (let dy = -M; dy <= M; dy += 1) for (let dx = -M; dx <= M; dx += 1) {
-          const p = patch(i, j, dx, dy), wall = off(p, plain, 1, 0, 2 * half);
+          const p = patch(i, j, dx, dy), wall = off(p, bare, 1, 0, 2 * half), flatly = even(p);
           for (const t of pics) {
             let a = 0, b = 0; for (let o = 0; o < p.length; o += 3) if (Number.isFinite(p[o])) { a += p[o] * t.px[o] + p[o + 1] * t.px[o + 1] + p[o + 2] * t.px[o + 2]; b += t.px[o] ** 2 + t.px[o + 1] ** 2 + t.px[o + 2] ** 2; }
-            const light = Math.max(0.3, Math.min(1.25, a / b)), e = off(p, t.px, light, 0, 2 * half), gain = wall - e - (Math.abs(dx) + Math.abs(dy)) * 0.25; if (gain > (best?.gain ?? 0)) best = { gain, e, i, y, w, t: t.block };
+            const light = Math.max(day * 0.7, Math.min(day * 1.4, a / b)), e = off(p, t.px, light, 0, 2 * half), gain = wall - e - (Math.abs(dx) + Math.abs(dy)) * 0.25; if (gain > (top?.gain ?? -99)) top = { gain, e, i, y, w, wall, flatly, t: t.block };
           }
         }
+        if (top && isDoor(top) && top.gain > (best?.gain ?? 0)) best = top;
       }
     }
   });
-  // On houses with a known answer true doors stay below 16.4 and everything else begins at 18.
-  if (!best || best.e > 17.2 || best.gain < 12) return null;
+  if (!best) return null;
   const { w, i, y } = best, out = cam.eye['xyz'.indexOf(w.axis)] > w.value ? 1 : -1, layer = out > 0 ? w.value - 1 : w.value, c = w.across[0] + i;
   return { at: w.axis === 'z' ? [c, y, layer] : [layer, y, c], facing: w.axis === 'z' ? (out > 0 ? 'south' : 'north') : out > 0 ? 'east' : 'west', block: best.t };
+}
+
+/**
+ * Cells of a wall that do not look like the rest of it, whatever they were named. Every cell is held against the middle of
+ * all cells of the main block, pixel by pixel; shade over a whole cell does not count.
+ */
+function strange(flat, rows, main) {
+  const P = flat.per, W = rows[0].length, list = []; rows.forEach((r, j) => r.forEach((k, i) => { if (!k) return; const p = new Float32Array(P * P * 3); for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) for (let c = 0; c < 3; c++) p[(y * P + x) * 3 + c] = flat.f[((j * P + y) * flat.w + i * P + x) * 3 + c]; list.push({ i, j, p, main: k.name === main }); }));
+  const usual = list.filter(c => c.main); if (usual.length < 5) return new Set();
+  const plain = new Float32Array(P * P * 3), l = []; for (let o = 0; o < plain.length; o++) { l.length = 0; for (const c of usual) if (Number.isFinite(c.p[o])) l.push(c.p[o]); l.sort((a, b) => a - b); plain[o] = l[l.length >> 1] ?? 0; }
+  for (const c of list) { let a = 0, b = 0, e = 0, n = 0; for (let o = 0; o < plain.length; o++) if (Number.isFinite(c.p[o])) { a += c.p[o] * plain[o]; b += plain[o] ** 2; } const light = Math.max(0.5, Math.min(1.6, a / b || 1)); for (let o = 0; o < plain.length; o++) if (Number.isFinite(c.p[o])) { e += Math.min(70, Math.abs(c.p[o] / light - plain[o])); n++; } c.e = n ? e / n : 0; }
+  const noise = usual.map(c => c.e).sort((a, b) => a - b)[usual.length >> 2];
+  return new Set(list.filter(c => c.e > Math.max(4.5, noise * 1.6)).map(c => c.j * W + c.i));
 }
 
 /**
@@ -207,26 +248,31 @@ export function findDoor(img, cam, walls, reads, bodies) {
  * from its wall is tried as glass. Returns { doors: [{ at, facing, block }], windows: [{ at: [cells], block }] }.
  */
 export function openings(img, cam, parts, walls, reads, bodies) {
-  const panes = [];
+  const panes = [], door = findDoor(img, cam, walls, reads, bodies), taken = new Set(door ? [door.at, [door.at[0], door.at[1] + 1, door.at[2]]].map(String) : []);
   walls.forEach((w, n) => {
     const body = bodies[w.body]; if (!body || body.chimney) return;
-    const { rows, kinds } = reads[n], H = rows.length, W = rows[0].length, main = kinds.filter(k => !/glass/.test(k.name)).map(k => k.name)[0], at = (i, j) => rows[j]?.[i], odd = (i, j) => { const k = at(i, j); return k && !/glass/.test(k.name) && (k.name !== main || k.sure < 0.35); };
-    const out = cam.eye['xyz'.indexOf(w.axis)] > w.value ? 1 : -1, layer = out > 0 ? w.value - 1 : w.value, place = (i, j) => { const c = w.across[0] + i, y = w.up[1] - 1 - j; return w.axis === 'z' ? [c, y, layer] : [layer, y, c]; }, facing = w.axis === 'z' ? (out > 0 ? 'south' : 'north') : out > 0 ? 'east' : 'west', face = p => p.map((v, k) => (k === 'xyz'.indexOf(w.axis) ? w.value : v + 0.5));
-    // Bands and posts are part of the wall.
-    const band = rows.map(r => { const l = r.filter((k, i) => k && i && i < W - 1); return l.length > 2 && l.filter(k => k.name !== main).length > l.length * 0.6; }), seen = new Set();
+    const { rows } = reads[n], H = rows.length, W = rows[0].length, main = mainOf(rows), at = (i, j) => rows[j]?.[i], named = (i, j) => { const k = at(i, j); return k && !/glass/.test(k.name) && (k.name !== main || (k.sure < 0.35 && k.list.length < 4)); };
+    const out = cam.eye['xyz'.indexOf(w.axis)] > w.value ? 1 : -1, layer = out > 0 ? w.value - 1 : w.value, place = (i, j) => { const c = w.across[0] + i, y = w.up[1] - 1 - j; return w.axis === 'z' ? [c, y, layer] : [layer, y, c]; }, face = p => p.map((v, k) => (k === 'xyz'.indexOf(w.axis) ? w.value : v + 0.5));
+    // Bands and posts are part of the wall. A row of windows has wall between them, a band has not.
+    const band = rows.map((r, j) => { let run = 0, most = 0, all = 0; for (let i = 1; i < W - 1; i++) { if (!r[i]) continue; all++; run = r[i].name !== main && !/glass/.test(r[i].name) ? run + 1 : 0; most = Math.max(most, run); } return all > 2 && most > all * 0.6; });
+    const look = strange(flatten(img, cam, w.axis, w.value, w.across, w.up, 16), rows, main), odd = (i, j) => i > 0 && i < W - 1 && j >= 0 && j < H && at(i, j) && !band[j] && !/glass/.test(at(i, j).name) && !taken.has(String(place(i, j))) && (named(i, j) || look.has(j * W + i)), seen = new Set();
     for (let j = 0; j < H; j++) for (let i = 1; i < W - 1; i++) {
-      if (band[j] || seen.has(j * W + i) || !odd(i, j)) continue;
+      if (seen.has(j * W + i) || !odd(i, j)) continue;
       const q = [[i, j]], l = []; seen.add(j * W + i);
-      while (q.length) { const [a, b] = q.pop(); l.push([a, b]); for (const [c, d] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const A = a + c, B = b + d; if (A > 0 && A < W - 1 && B >= 0 && B < H && !band[B] && !seen.has(B * W + A) && odd(A, B)) { seen.add(B * W + A); q.push([A, B]); } } }
-      if (l.length <= 6 && l.some(([, b]) => w.up[1] - 1 - b > body.y[0])) panes.push({ cells: l.map(([a, b]) => place(a, b)), mid: face(place(l.reduce((s, c) => s + c[0], 0) / l.length, l.reduce((s, c) => s + c[1], 0) / l.length)) });
+      while (q.length) { const [a, b] = q.pop(); l.push([a, b]); for (const [c, d] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const A = a + c, B = b + d; if (odd(A, B) && !seen.has(B * W + A)) { seen.add(B * W + A); q.push([A, B]); } } }
+      if (!l.some(([, b]) => w.up[1] - 1 - b > body.y[0])) continue;
+      panes.push(l.map(([a, b]) => ({ at: place(a, b), mid: face(place(a, b)) })));
     }
   });
   const windows = [];
   if (panes.length) {
-    const { draw, compare, per } = tryout(img, cam, true), before = draw(parts);
-    const all = ['glass_pane', 'glass'].map(block => per(compare(before, [...parts, { name: 'try', ops: [{ type: 'set', at: panes.flatMap(p => p.cells), block }] }]), panes.map(p => p.mid)));
-    panes.forEach((p, i) => { const k = all[0][i].gain >= all[1][i].gain ? 0 : 1; if (fits(all[k][i], 8, 5, 0.6)) windows.push({ at: p.cells, block: ['glass_pane', 'glass'][k] }); });
+    const { draw, compare, per } = tryout(img, cam, true), before = draw(parts), cells = panes.flat(), tinted = new Map(); reads.forEach(r => r.rows.flat().forEach(k => { if (k && /_stained_glass$/.test(k.name)) tinted.set(k.name, (tinted.get(k.name) || 0) + 1); }));
+    // Clear glass, or the colour that other windows of the building have.
+    const names = ['glass_pane', 'glass', ...[...tinted].sort((a, b) => b[1] - a[1]).slice(0, 2).filter(([, n]) => n > 3).map(([name]) => name)];
+    const all = names.map(block => per(compare(before, [...parts, { name: 'try', ops: [{ type: 'set', at: cells.map(c => c.at), block }] }]), cells.map(c => c.mid))), sum = (spot, k) => spot.map(c => all[k][cells.indexOf(c)]).reduce((a, b) => ({ gain: a.gain + b.gain, n: a.n + b.n, good: a.good + b.good }));
+    // A small spot is one window. When it is none as a whole, or is large, every block has to show for itself.
+    const settle = spot => { const k = names.reduce((b, _, i) => (sum(spot, i).gain > sum(spot, b).gain ? i : b), 0), s = sum(spot, k), whole = spot.length === 1 || spot.length <= 6; if (whole && fits(s, 30 * spot.length, 5, 0.6)) windows.push({ at: spot.map(c => c.at), block: names[k] }); else if (spot.length > 1) for (const c of spot) settle([c]); };
+    panes.forEach(settle);
   }
-  const door = findDoor(img, cam, walls, reads, bodies);
   return { windows, doors: door ? [door] : [] };
 }

@@ -61,17 +61,19 @@ function score(b) {
       if (iou > best.iou) best = { iou, t, d, hit };
     }
   }
-  let colour = 0, n = 0;
-  for (const [k, s] of B) { const p = turn(best.t)(k.split(',').map(Number)).map((v, i) => v + best.d[i]).join(); if (A.has(p)) { const [x, y] = [rgb(A.get(p)), rgb(s)]; colour += Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); n++; } }
+  let colour = 0, n = 0, named = 0; const name = s => s.split('[')[0], glass = s => /glass/.test(s), same = (p, q) => name(p) === name(q) || (glass(p) && glass(q)), there = new Map();
+  for (const [k, s] of B) { const p = turn(best.t)(k.split(',').map(Number)).map((v, i) => v + best.d[i]).join(); if (A.has(p)) { const [x, y] = [rgb(A.get(p)), rgb(s)]; colour += Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); n++; if (same(A.get(p), s)) named++; } there.set(p, s); }
+  // Being in the right place says nothing about doors and windows, so they are counted on their own.
+  const share = what => { const l = [...A].filter(([, s]) => what.test(name(s))); return `${l.filter(([k, s]) => there.has(k) && same(s, there.get(k))).length}/${l.length}`; };
   // Look at the result from the true camera: turn and move the camera instead of the build.
   let [ex, ey, ez] = camera.eye.map((v, i) => v - best.d[i]); ex -= best.t % 2 ? 0 : 0;
   for (let i = 0; i < best.t; i++) [ex, ez] = [ez, 1 - ex];
   const cam = { ...camera, eye: [ex, ey, ez], yaw: camera.yaw + 90 * best.t }, show = q => i => kindOf(q, i) === 'build', f = (q, c) => render(q, { camera: c, width: 640, height: 360, show: show(q), raw: true }).face, fa = f(truth, camera), fb = f(b, cam);
   let and = 0, or = 0; for (let i = 0; i < fa.length; i++) { and += fa[i] && fb[i] ? 1 : 0; or += fa[i] || fb[i] ? 1 : 0; }
-  return { shape: best.iou, outline: and / or, colour: colour / Math.max(1, n), cam };
+  return { shape: best.iou, outline: and / or, colour: colour / Math.max(1, n), named: named / Math.max(1, n), doors: share(/_door$/), panes: share(/glass/), cam };
 }
 const versions = store.load(id).versions, r = versions.map(v => ({ v, ...score(store.load(id, v).build) })), last = r.at(-1), b = store.load(id).build, img = decode(png);
 fs.writeFileSync(path.join(out, 'side.png'), sideBySide(img, b, last.cam)); fs.writeFileSync(path.join(out, 'outline.png'), outlined(img, b, last.cam, { show: i => kindOf(b, i) === 'build' })); fs.writeFileSync(path.join(out, 'free.png'), render(b, { view: 'south-east' }));
 const pct = x => `${(x * 100).toFixed(0)}%`;
-console.log(JSON.stringify({ scene, provider, model: model || null, size: { picture: size(A).join('x'), built: size(shell(cells(b))).join('x') }, versions: r.map(x => `v${x.v} shape ${pct(x.shape)} outline ${pct(x.outline)} colour ${x.colour.toFixed(0)}`) }, null, 1));
+console.log(JSON.stringify({ scene, provider, model: model || null, size: { picture: size(A).join('x'), built: size(shell(cells(b))).join('x') }, versions: r.map(x => `v${x.v} shape ${pct(x.shape)} outline ${pct(x.outline)} colour ${x.colour.toFixed(0)} right block ${pct(x.named)} door halves ${x.doors} window blocks ${x.panes}`) }, null, 1));
 process.exit(0);
