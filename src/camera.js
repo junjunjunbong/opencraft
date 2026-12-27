@@ -518,9 +518,9 @@ export function findWall(img, cam, axis, corners, { near = [], within, home } = 
 /**
  * The whole camera from one wall that faces the viewer, given by two loosely pointed opposite corners. How far away it is
  * follows from the size its blocks have in the picture, so nobody has to count or guess anything. The lower left corner
- * of the wall becomes x 0, y 1, and the wall stands on z 0.
+ * of the wall becomes x 0, y 1, and the wall stands on z 0. slack: how much fainter the grid of other sizes may be.
  */
-export function camerasFromWall(img, look, corners) {
+export function camerasFromWall(img, look, corners, slack = 2.2) {
   const aspect = img.w / img.h, yaw = turned(look), unit = { eye: [0, 0, 0], yaw, pitch: look.pitch, fov: look.fov };
   const [a, b] = corners.map(c => locate(unit, c, { z: -1 }, aspect)); if (!a || !b) return null;
   const across = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], up = [Math.min(a[1], b[1]), Math.max(a[1], b[1])], tall = up[1] - up[0], guess = tall / 4.5; // most walls are three to ten blocks high
@@ -531,7 +531,7 @@ export function camerasFromWall(img, look, corners) {
   });
   // Usually one size stands out. When the grid is faint, other sizes stay in the running.
   const peaks = total.map((t, i) => [t, i]).filter(([t, i]) => total.slice(Math.max(0, i - 12), i + 13).every(x => x <= t)).sort((p, q) => q[0] - p[0]);
-  return peaks.filter(([t], i) => !i || (i < 5 && t > peaks[0][0] - 2.2)).map(([, best]) => {
+  return peaks.filter(([t], i) => !i || (i < 5 && t > peaks[0][0] - slack)).map(([, best]) => {
   const size = guess * scales[best], far = 1 / size, { wide, g } = views[0];
   const line = (from, at, near) => { const first = from + at * guess; return first + Math.round((near - first) / size) * size; };
   let cam = { ...unit, eye: [-line(wide[0], g[0][best].at, across[0]) * far, 1 - line(up[0], tall / guess - g[1][best].at, up[0]) * far, far] };

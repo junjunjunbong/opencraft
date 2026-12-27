@@ -56,8 +56,13 @@ export function stage(img, cam, bodies, size = 9000) {
 export const apart = (a, i, b, j) => { const r = a[i] - b[j], g = a[i + 1] - b[j + 1], c = a[i + 2] - b[j + 2]; return Math.min(1, Math.sqrt(r * r + g * g + c * c) / 62); };
 
 function build(S, bodies) {
-  const { from, dim, cell, shape } = S; cell.fill(0);
-  const index = (x, y, z) => { x -= from[0]; y -= from[1]; z -= from[2]; return x < 0 || y < 0 || z < 0 || x >= dim[0] || y >= dim[1] || z >= dim[2] ? -1 : (y * dim[2] + z) * dim[0] + x; };
+  const { from, dim, cell, shape } = S, lo = S.lo = [1e9, 1e9, 1e9], hi = S.hi = [0, 0, 0]; cell.fill(0);
+  // Rays only have to look where something stands, so remember how far that reaches.
+  const index = (x, y, z) => {
+    x -= from[0]; y -= from[1]; z -= from[2]; if (x < 0 || y < 0 || z < 0 || x >= dim[0] || y >= dim[1] || z >= dim[2]) return -1;
+    if (x < lo[0]) lo[0] = x; if (y < lo[1]) lo[1] = y; if (z < lo[2]) lo[2] = z; if (x >= hi[0]) hi[0] = x + 1; if (y >= hi[1]) hi[1] = y + 1; if (z >= hi[2]) hi[2] = z + 1;
+    return (y * dim[2] + z) * dim[0] + x;
+  };
   bodies.forEach((b, n) => { for (let y = b.y[0]; y < b.y[1]; y++) for (let z = b.z[0]; z < b.z[1]; z++) for (let x = b.x[0]; x < b.x[1]; x++) { const i = index(x, y, z); if (i >= 0) { cell[i] = n * 2 + 1; shape[i] = 0; } } });
   bodies.forEach((b, n) => { if (b.roof.style !== 'none') roofCells(b, (x, y, z, s) => { const i = index(x, y, z); if (i >= 0 && !cell[i]) { cell[i] = n * 2 + 2; shape[i] = s; } }, (x, y, z) => { const i = index(x, y, z); if (i >= 0 && !cell[i]) { cell[i] = n * 2 + 1; shape[i] = 0; } }); });
 }
@@ -70,10 +75,10 @@ function enter(ox, oy, oz, dx, dy, dz, x0, y0, z0, x1, y1, z1) {
 }
 /** What a ray meets first: body and side as one number, 0 for nothing. Sides: 0 facing left or right, 1 top or bottom, 2 front. */
 export function cast(S, dx, dy, dz, stop) {
-  const { from, dim, cell, shape, cam } = S, ox = cam.eye[0] - from[0], oy = cam.eye[1] - from[1], oz = cam.eye[2] - from[2];
-  if (!enter(ox, oy, oz, dx, dy, dz, 0, 0, 0, dim[0], dim[1], dim[2])) return 0;
+  const { from, dim, cell, shape, cam, lo, hi } = S, x0 = lo[0], y0 = lo[1], z0 = lo[2], x1 = hi[0], y1 = hi[1], z1 = hi[2], ox = cam.eye[0] - from[0], oy = cam.eye[1] - from[1], oz = cam.eye[2] - from[2];
+  if (x0 >= x1 || !enter(ox, oy, oz, dx, dy, dz, x0, y0, z0, x1, y1, z1)) return 0;
   let t = Math.max(0, hit.t), axis = hit.axis; const e = t + 1e-6;
-  let x = Math.min(dim[0] - 1, Math.max(0, Math.floor(ox + dx * e))), y = Math.min(dim[1] - 1, Math.max(0, Math.floor(oy + dy * e))), z = Math.min(dim[2] - 1, Math.max(0, Math.floor(oz + dz * e)));
+  let x = Math.min(x1 - 1, Math.max(x0, Math.floor(ox + dx * e))), y = Math.min(y1 - 1, Math.max(y0, Math.floor(oy + dy * e))), z = Math.min(z1 - 1, Math.max(z0, Math.floor(oz + dz * e)));
   const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, ix = 1 / Math.abs(dx || 1e-12), iy = 1 / Math.abs(dy || 1e-12), iz = 1 / Math.abs(dz || 1e-12);
   let tx = ((dx > 0 ? x + 1 : x) - ox) / (dx || 1e-12), ty = ((dy > 0 ? y + 1 : y) - oy) / (dy || 1e-12), tz = ((dz > 0 ? z + 1 : z) - oz) / (dz || 1e-12);
   for (;;) {
@@ -86,7 +91,7 @@ export function cast(S, dx, dy, dz, stop) {
       }
       if (got) { if (stop) { stop[0] = x + from[0]; stop[1] = y + from[1]; stop[2] = z + from[2]; } return c * 3 + side; }
     }
-    if (tx < ty && tx < tz) { x += sx; if (x < 0 || x >= dim[0]) return 0; tx += ix; axis = 0; } else if (ty < tz) { y += sy; if (y < 0 || y >= dim[1]) return 0; ty += iy; axis = 1; } else { z += sz; if (z < 0 || z >= dim[2]) return 0; tz += iz; axis = 2; }
+    if (tx < ty && tx < tz) { x += sx; if (x < x0 || x >= x1) return 0; tx += ix; axis = 0; } else if (ty < tz) { y += sy; if (y < y0 || y >= y1) return 0; ty += iy; axis = 1; } else { z += sz; if (z < z0 || z >= z1) return 0; tz += iz; axis = 2; }
   }
 }
 
@@ -136,9 +141,9 @@ export function fitBodies(img, cam, fronts, { free = true, quick = false } = {})
   const carries = fronts.map((f, i) => fronts.some((g, k) => k !== i && Math.abs(g.up[0] - f.up[1]) <= 1 && Math.min(f.across[1], g.across[1]) - Math.max(f.across[0], g.across[0]) >= (f.across[1] - f.across[0]) * 0.5));
   const rough = stage(img, cam, bodies, 4500), exact = stage(img, cam, bodies); let S = rough;
   const order = bodies.map((b, i) => i).sort((p, q) => size(bodies[q]) - size(bodies[p]));
-  const worth = list => misfit(S, list) + list.reduce((a, b, i) => a + (b.roof.style === 'none' ? 0 : 6) + b.roof.over * 2 + b.roof.steep * 6 + (fronts[i].depth ? Math.min(3, Math.abs(b.z[1] - b.z[0] - fronts[i].depth)) * 4 : 0) + (Math.abs(b.x[0] - fronts[i].across[0]) + Math.abs(b.x[1] - fronts[i].across[1]) + Math.abs(b.y[1] - fronts[i].up[1]) + Math.abs(b.y[0] - fronts[i].up[0]) * 4 + Math.abs(b.z[1] - fronts[i].value)) * (fronts[i].weak ? 0.5 : 3)
+  const worth = list => misfit(S, list) + list.reduce((a, b, i) => a + (b.roof.style === 'none' ? 0 : 6) + b.roof.over * 2 + b.roof.steep * 6 + (fronts[i].depth ? Math.min(3, Math.abs(b.z[1] - b.z[0] - fronts[i].depth)) * 4 : 0) + (Math.abs(b.x[0] - fronts[i].across[0]) + Math.abs(b.x[1] - fronts[i].across[1]) + Math.abs(b.y[1] - fronts[i].up[1]) + Math.abs(b.y[0] - fronts[i].up[0]) * 4 + Math.abs(b.z[1] - fronts[i].value)) * (fronts[i].weak ? 0.5 : 3) + (fronts[i].firm ? (Math.abs(b.x[0] - fronts[i].across[0]) + Math.abs(b.x[1] - fronts[i].across[1])) * 40 : 0)
     // Everything stands on the ground or on top of something else.
-    + Math.min(3, ...list.map((o, k) => (k === i ? Math.abs(b.y[0] - Math.min(...list.map(q => q.y[0]))) : Math.abs(b.y[0] - o.y[1])))) * 4
+    + Math.min(3, ...list.map((o, k) => (k === i ? Math.abs(b.y[0] - Math.min(...list.map(q => q.y[0]))) : Math.abs(b.y[0] - o.y[1])))) * 25
     // Where the picture does not show how far back a body goes: about as far as usual, and flush with its neighbour.
     + Math.abs(b.z[1] - b.z[0] - 8) * 0.25 + Math.min(4, ...list.map((o, k) => (k === i || o.y[1] < b.y[0] || b.y[1] < o.y[0] ? 4 : Math.abs(o.z[0] - b.z[0])))) * 0.4, 0) * (S.n / exact.n);
   const swap = (list, i, b) => list.map((o, k) => (k === i ? b : o));
@@ -170,7 +175,7 @@ export function fitBodies(img, cam, fronts, { free = true, quick = false } = {})
     S = pass > 1 ? exact : rough; if ((pass === 1 && order.length === 1) || (pass < 2 && settled && !fronts[i].weak)) continue;
     const starts = [{ b: bodies[i], e: worth(bodies) }];
     // Without a block grid the distance is a rough guess from where the foot was pointed at, so try all around it.
-    if (!pass && fronts[i].weak) for (let d = -8; d <= 12; d++) for (const D of [4, 7]) { const c = copy(bodies[i]); slide(c, d); c.z[0] = c.z[1] - D; if (fine(c)) starts.push({ b: c, e: worth(swap(bodies, i, c)) }); }
+    if (!pass && fronts[i].weak) { const low = bodies[order[0]].y[0], foot = bodies[i].y[0]; for (let d = -8; d <= 12; d++) for (const D of [4, 7]) for (const y of Math.abs(foot - low) < 4 && foot !== low ? [foot, low] : [foot]) { const c = copy(bodies[i]); slide(c, d); c.y[0] = y; c.z[0] = c.z[1] - D; if (fine(c)) starts.push({ b: c, e: worth(swap(bodies, i, c)) }); } }
     else if (pass < 2) for (const style of styles(i)) for (const D of fronts[i].depth ? [fronts[i].depth] : [3, 5, 7, 9, 11, 14, 17]) for (const over of style === 'none' ? [0] : [0, 1]) for (const lift of [0, 1]) for (const steep of /gable|hip/.test(style) ? [0, 1] : [0]) { for (const cut of pass ? [0] : [0, 2]) { const c = copy(bodies[i]); if (cam.eye[0] < (c.x[0] + c.x[1]) / 2) c.x[0] += cut; else c.x[1] -= cut; c.z[0] = c.z[1] - D; c.y[1] += lift; c.roof = { style, over, steep }; if (fine(c)) starts.push({ b: c, e: worth(swap(bodies, i, c)) }); } }
     const first = new Map(); for (const s of starts.sort((p, q) => p.e - q.e)) { const l = first.get(s.b.roof.style) || []; if (l.length < (pass > 1 ? 1 : 2)) l.push(s); first.set(s.b.roof.style, l); }
     const top = [...first.values()].flat().sort((p, q) => p.e - q.e).slice(0, pass > 1 ? 1 : 4).map(s => polish(i, s.b, s.e)).sort((p, q) => p.e - q.e);
@@ -179,7 +184,9 @@ export function fitBodies(img, cam, fronts, { free = true, quick = false } = {})
   if (!quick) settle();
   if (quick) return { bodies, e: worth(bodies) / S.n };
   // Pieces that had to be placed without a clear block grid must earn their place.
-  S = exact; const keep = bodies.map((b, i) => !fronts[i].weak || misfit(S, bodies.filter((_, k) => k !== i)) - misfit(S, bodies) > 15);
+  // One that ended up well below the ground of the largest got lost.
+  const floor = bodies[order[0]].y[0];
+  S = exact; const keep = bodies.map((b, i) => i === order[0] || (b.y[0] >= floor - 1 && !fronts[i].weak) || b.y[0] >= floor - 1 && misfit(S, bodies.filter((_, k) => k !== i)) - misfit(S, bodies) > 15);
   bodies = bodies.filter((_, i) => keep[i]); misfit(S, bodies);
   return { bodies, keep, stage: exact, cam };
 }
@@ -187,9 +194,11 @@ const size = b => (b.x[1] - b.x[0]) * (b.y[1] - b.y[0]);
 
 /**
  * The camera from the largest front wall. When its block grid is too faint to tell the size of a block for sure, the
- * building is put up once for every likely size, and the one that looks most like the picture is taken.
+ * building is put up once for every likely size, and the one that looks most like the picture is taken. second: take the
+ * size whose grid is second clearest instead, for when several tries go on at once.
  */
-export function pickCamera(img, look, main, pieces) {
+export function pickCamera(img, look, main, pieces, second = false) {
+  if (second) { const l = (camerasFromWall(img, look, main, 6) || []).filter(c => c.clear > 0.4); return l[1] || l[0] || null; }
   const all = (camerasFromWall(img, look, main) || []).filter(c => c.clear > 0.4), fronts = [{ faces: 'front', corners: main }, ...pieces.filter(p => p.faces === 'front' && p.corners !== main)];
   if (all.length < 2) return all[0] || null;
   return all.map(c => { const s = surveyWalls(img, c.cam, fronts, [], { fronts: 'loose' }), walls = s.walls.filter(w => w.axis === 'z'); return { c, e: walls.length ? fitBodies(img, s.cam, walls, { quick: true }).e * 100 - c.clear * 1.5 : 99 }; }).sort((p, q) => p.e - q.e)[0].c;

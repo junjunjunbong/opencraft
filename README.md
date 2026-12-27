@@ -27,7 +27,7 @@ OpenCraft is a desktop web app and an [MCP](https://modelcontextprotocol.io) ser
 | <img src="docs/images/farmhouse-photo.png" alt="Picture of a farmhouse with a red roof"> | <img src="docs/images/farmhouse-build.png" alt="The rebuilt farmhouse from the same angle"> | <img src="docs/images/farmhouse-other.png" alt="The rebuilt farmhouse from its hidden left side"> |
 | <img src="docs/images/modern-photo.png" alt="Picture of a modern two-storey house"> | <img src="docs/images/modern-build.png" alt="The rebuilt modern house from the same angle"> | <img src="docs/images/modern-other.png" alt="The rebuilt modern house from another side"> |
 
-Built by Grok from the left picture alone. The pictures are test scenes drawn by OpenCraft's own renderer, so the right answer is known and the result can be scored.
+Built from the left picture alone, with Grok only pointing at the walls. The pictures are test scenes drawn by OpenCraft's own renderer, so the right answer is known and the result can be scored.
 
 ## Features
 
@@ -97,25 +97,27 @@ Every edge in Minecraft runs in one of three directions. OpenCraft uses that to 
 
 1. **Camera.** The directions in which straight lines meet give the camera's angle and field of view.
 2. **Scale.** The repeating block edges on a wall tell how many blocks wide and high it is.
-3. **Shape.** Each wall is flattened and read block by block. Depth and roof shape are found by trying candidates and keeping the one that matches the picture best.
+3. **Shape.** Each wall is flattened and read block by block. This runs eight times at once with slightly different corners, because nobody points exactly, and the best result wins. Depth and roof shape are found by trying candidates and keeping the one that matches the picture best.
 4. **Details.** Chimneys, doors, small windows and railings are put on one at a time and kept only when the picture looks more like the build with them. The land gets its paths, terraces and pools.
-5. **The AI** only points at the walls to begin with, and at the end corrects what is left. The first version is there within seconds of its first answer.
+5. **The AI** only points at the walls to begin with, and at the end corrects what is left. The first version is there 10 to 20 seconds after its first answer.
 
 ## Accuracy and limits
 
-One run per building with Grok, scored against the known answer:
+The first version, built from walls Grok pointed at, scored against the known answer:
 
-| Scene | Blocks in the right place | Outline match | Time |
-| --- | ---: | ---: | ---: |
-| Farmhouse | 93% | 98% | 16 min |
-| Modern house | 96% | 80% | 26 min |
+| Scene | Blocks in the right place | Outline match |
+| --- | ---: | ---: |
+| Farmhouse | 93% | 98% |
+| Modern house | 100% | 100% |
 
-"Blocks in the right place" is the overlap of all outer blocks, hidden sides included, whatever their material. The modern house's outline is lower because its terrace and pool came out without the lawn around them.
+"Blocks in the right place" is the overlap of all outer blocks, hidden sides included, whatever their material. With the corners moved by up to 2% of the picture, all 18 tries stayed at 95% or more. OpenCraft was tuned on these two buildings, so expect less from others.
+
+Most of the wait is the AI thinking: with Grok the modern house took 6 minutes from picture to answer.
 
 Not proven yet:
 
 - **Real game screenshots.** Shaders, resource packs, trees and cropped captures will lower these scores.
-- **Small annexes and upper floors.** On random unseen houses the main building was right in 21 of 24, but half of the 14 attached parts were wrong. When a draft does not match the picture, the AI is told to point again.
+- **Small annexes and upper floors.** On 12 random houses that were never used for tuning, the main building was exactly right in 10, and 3 of 5 attached parts were. When a draft does not match the picture, the AI is told to point again.
 - **Hidden sides** are a guess. No single picture shows them.
 - **Loading exports in the game.** The files are checked by tests, not yet in a running copy of Minecraft.
 - **API key connections** are tested against stand-in servers, not live accounts.

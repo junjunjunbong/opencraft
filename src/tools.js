@@ -18,6 +18,7 @@ import { readWalls, planesOf, draft } from './walls.js';
 import { solveCamera, solveSizes, orient, project, locate, flatten, surveyWalls, splitAtCorner, facingOf } from './camera.js';
 import { fitBodies, seenOf, pickCamera } from './volumes.js';
 import { chimneys, land, railings, openings } from './around.js';
+import { explore } from './explore.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
 
@@ -64,7 +65,7 @@ function shot(b, { view, from_layer, to_layer, parts, hide_landscape, zoom, focu
 // Pictures to rebuild from. The app fills this before a chat starts; other MCP clients name a file themselves.
 export const session = { pictures: process.env.OPENCRAFT_PICTURES ? JSON.parse(process.env.OPENCRAFT_PICTURES) : [], cameras: {}, read: {}, found: {}, made: {}, used: null };
 const opened = new Map();
-function picture(n = 1) {
+export function picture(n = 1) {
   const f = session.pictures[n - 1];
   if (!f) throw new Error(session.pictures.length ? `There are ${session.pictures.length} pictures, numbered from 1.` : 'No picture is attached. Give the absolute path of a PNG or JPEG file as "path".');
   if (!opened.has(f)) opened.set(f, decode(fs.readFileSync(f)));
@@ -140,13 +141,18 @@ export const TOOLS = [
       read_walls: WALLS.describe('Only with from_picture. Every flat piece of wall you see, also upper floors and wings: front (towards the south) or side, and two opposite corners as seen in the picture, lower one first. Roughly right is enough'),
       use_walls: z.boolean().optional().describe('Start from what measure_picture read. Not needed with read_walls'),
       from_picture: z.number().int().optional().describe('Number of the picture this build is made from, usually 1. Leave out for other builds') },
-    run: ({ from_picture, use_walls, read_walls, ...spec }) => {
+    run: async ({ from_picture, use_walls, read_walls, ...spec }) => {
       if (from_picture) picture(from_picture);
       let told = null;
       if (read_walls?.length) {
-        const n = from_picture ||= 1; delete session.read[n];
-        told = TOOLS.find(t => t.name === 'measure_picture').run({ picture: n, read_walls }).map(c => c.text || '').join('\n');
-        if (!session.read[n]) throw new Error(`${told}\nNothing was saved. Point at one large front wall that is clearly seen, or call measure_picture with points.`);
+        const n = from_picture ||= 1, help = 'Nothing was saved. Point at one large front wall that is clearly seen, or call measure_picture with points.'; picture(n);
+        if (session.found[n]?.length) { // more walls of a building that is known already
+          delete session.read[n]; told = TOOLS.find(t => t.name === 'measure_picture').run({ picture: n, read_walls }).map(c => c.text || '').join('\n');
+          if (!session.read[n]) throw new Error(`${told}\n${help}`);
+        } else {
+          const best = await explore(session.pictures[n - 1], read_walls).catch(e => { throw new Error(`${e.message}\n${help}`); });
+          told = best.said; session.cameras[n] = best.camera; session.found[n] = best.found; session.read[n] = best.read; session.used = n;
+        }
         use_walls = true;
       }
       const walls = use_walls && session.read[from_picture || session.used];
@@ -222,7 +228,7 @@ export const TOOLS = [
         const fronts = pieces.filter(w => w.faces === 'front');
         // The largest front wall alone tells where the camera stood, more surely than any numbers somebody guessed.
         if (!session.found[n]?.length && look?.sure > 0.4 && fronts.length) {
-          const c = pickCamera(img, look, [...fronts].sort((p, q) => area(q) - area(p))[0].corners, pieces);
+          const c = pickCamera(img, look, [...fronts].sort((p, q) => area(q) - area(p))[0].corners, pieces, session.second);
           if (c) { cam = session.cameras[n] = c.cam; session.used = n; out.length = 0; out.push('Camera found from the front wall. Its lower left corner is x 0, y 1; the wall stands on z 0, with its blocks at z -1; y 0 is the ground. x grows to the right, z towards the viewer. Use these positions, not the ones you guessed.'); }
         }
         if (!cam) throw new Error('The camera is not known. Give points too, or a larger piece of a front wall.');
@@ -349,11 +355,18 @@ function readFrom(img, cam, walls, n, again = false) {
   // Every front wall becomes a body with a depth and a roof. A side wall that ends at one says how deep it is.
   const facing = walls.filter(w => w.axis === 'z' && cam.eye[2] > w.value), sides = walls.filter(w => !facing.includes(w)), used = new Set();
   const fronts = facing.map(f => { const s = sides.find(s => s.axis === 'x' && f.across.includes(s.value) && s.across[1] === f.value && s.up[0] < f.up[1] && s.up[1] > f.up[0]); if (s) used.add(s); return { ...f, depth: s && s.across[1] - s.across[0] }; });
-  let bodies = [], roofs = [], list = sides, kept = facing, stage = null;
-  if (fronts.length) { const fit = fitBodies(img, cam, fronts); ({ stage, cam } = fit); session.cameras[n] = cam; bodies = [...fit.bodies, ...chimneys(img, cam, fit.bodies)]; const seen = seenOf(stage, bodies); kept = facing.filter((_, i) => fit.keep[i]); roofs = seen.roofs; list = [...seen.walls, ...sides.filter(s => !used.has(s))]; }
+  const fit = fronts.length ? fitBodies(img, cam, fronts) : null, rest = sides.filter(s => !used.has(s)), kept = fit ? facing.filter((_, i) => fit.keep[i]) : facing, retry = better => { session.cameras[n] = start; return readFrom(img, start, [...better, ...sides], n, true); };
+  // With several tries going on, only the best one is worth finishing.
+  if (session.bare) { session.finish = () => describe(img, n, { fit, cam, kept, rest, facing }); return describe(img, n, { fit, cam, kept, rest, facing, bare: true, retry: again ? null : retry }); }
+  return describe(img, n, { fit, cam, kept, rest, facing, retry: again ? null : retry });
+}
+/** From fitted bodies to a draft with blocks, chimneys, openings, railings and land, and the words for it. bare: only the bodies. */
+function describe(img, n, { fit, cam, kept, rest, facing, bare, retry }) {
+  let bodies = [], roofs = [], list = rest, stage = null;
+  if (fit) { ({ stage, cam } = fit); session.cameras[n] = cam; bodies = [...fit.bodies, ...(bare ? [] : chimneys(img, cam, fit.bodies))]; const seen = seenOf(stage, bodies); roofs = seen.roofs; list = [...seen.walls, ...rest]; }
   // The first body gives the numbers: its lower left front corner is x 0, y 1, and it stands on z 0.
   const first = session.found[n] && bodies[0], by = first ? { x: first.x[0], y: first.y[0] - 1, z: first.z[1] } : { x: 0, y: 0, z: 0 };
-  const around = stage && land(stage, bodies, by);
+  const around = stage && !bare && land(stage, bodies, by);
   if (by.x || by.y || by.z) {
     cam = session.cameras[n] = { ...cam, eye: cam.eye.map((v, i) => v - by['xyz'[i]]) }; bodies = bodies.map(b => ({ ...b, ...Object.fromEntries(['x', 'y', 'z'].map(k => [k, b[k].map(v => v - by[k])])) }));
     list = list.map(w => { const o = by[w.axis === 'z' ? 'x' : 'z']; return { ...w, value: w.value - by[w.axis], across: w.across.map(v => v - o), up: w.up.map(v => v - by.y), eaves: w.eaves - by.y }; });
@@ -361,26 +374,26 @@ function readFrom(img, cam, walls, n, again = false) {
   if (!list.length) return null;
   const reads = readWalls(list.map(w => ({ axis: w.axis, flat: { ...flatten(img, cam, w.axis, w.value, w.across, w.up, 16), mask: w.mask } }))); if (!reads) return null;
   // A wide roof on a narrow body can pass for a wide body. Then the ends of its wall show sky or grass: try again without them.
-  if (!again) {
+  if (retry) {
     let odd = false;
     const better = kept.map((f, b) => {
       const i = list.findIndex(w => w.body === b && w.axis === 'z'); if (i < 0) return f;
       const w = list[i], W = w.across[1] - w.across[0], rows = reads[i].rows.map((r, j) => [r, j]).filter(([, j]) => w.up[1] - 1 - j < w.eaves), bare = c => { const seen = rows.filter(([, j]) => w.mask[j * W + c]); return seen.length >= 2 && seen.filter(([r]) => !r[c]).length >= seen.length * 0.7; };
       let l = 0, r = 0; while (l < 3 && bare(l)) l++; while (r < 3 && bare(W - 1 - r)) r++;
       if (!(l + r) || W - l - r < 3) return f;
-      odd = true; const x = w.across[0] + by.x; return { ...f, across: [x + l, x + W - r], up: [...bodies[b].y].map(v => v + by.y), value: bodies[b].z[1] + by.z };
+      odd = true; const x = w.across[0] + by.x; return { ...f, firm: true, across: [x + l, x + W - r], up: [...bodies[b].y].map(v => v + by.y), value: bodies[b].z[1] + by.z };
     });
-    if (odd) { session.cameras[n] = start; return readFrom(img, start, [...better, ...sides], n, true); }
+    if (odd) return retry(better);
   }
   let d = draft(list, reads, cam.eye, bodies, roofs);
-  const ground = around ? [{ name: 'Land', kind: 'terrain', ops: around.ops }] : [], rails = bodies.length ? railings(img, cam, [...ground, ...d.parts], bodies, y => [...ground, ...draft(list, reads.map((r, i) => ({ ...r, rows: r.rows.map((row, j) => (list[i].body !== undefined && list[i].up[0] === y && list[i].up[1] - 1 - j === y ? row.map(() => null) : row)) })), cam.eye, bodies, roofs).parts]) : [];
+  const ground = around ? [{ name: 'Land', kind: 'terrain', ops: around.ops }] : [], rails = bodies.length && !bare ? railings(img, cam, [...ground, ...d.parts], bodies, y => [...ground, ...draft(list, reads.map((r, i) => ({ ...r, rows: r.rows.map((row, j) => (list[i].body !== undefined && list[i].up[0] === y && list[i].up[1] - 1 - j === y ? row.map(() => null) : row)) })), cam.eye, bodies, roofs).parts]) : [];
   if (rails.length) {
     // What was read through a railing is not to be trusted.
     const bars = new Set(rails.flatMap(r => r.cells.map(c => c.join()))), behind = p => { const v = p.map((c, k) => c - cam.eye[k]), far = Math.hypot(...v); for (let t = far - 0.6; t > 0; t -= 0.2) if (bars.has(p.map((_, k) => Math.floor(cam.eye[k] + (v[k] * t) / far)).join())) return true; return false; };
     list.forEach((w, i) => reads[i].rows.forEach((r, j) => r.forEach((k, c) => { if (k && behind(w.axis === 'z' ? [w.across[0] + c + 0.5, w.up[1] - 0.5 - j, w.value] : [w.value, w.up[1] - 0.5 - j, w.across[0] + c + 0.5])) r[c] = null; })));
     d = draft(list, reads, cam.eye, bodies, roofs);
   }
-  const railing = rails.length ? [{ name: 'Railing', ops: rails.flatMap(r => r.ops) }] : [], open = openings(img, cam, [...ground, ...d.parts, ...railing], list, reads, bodies);
+  const railing = rails.length ? [{ name: 'Railing', ops: rails.flatMap(r => r.ops) }] : [], open = bare ? { doors: [], windows: [] } : openings(img, cam, [...ground, ...d.parts, ...railing], list, reads, bodies);
   if (open.windows.length) {
     // Small windows were read as some block. Named rightly they also go on round the back.
     const glass = new Map(open.windows.flatMap(p => p.at.map(c => [c.join(), p.block])));
