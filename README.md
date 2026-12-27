@@ -59,15 +59,35 @@ npm start
 
 Your browser opens http://localhost:4180 with two example builds. Click **Connect an AI**, pick one, and type or paste what you want built. The app is in English, with Korean one click away.
 
-### Use it from your own AI tool
+### Use it from Claude Code, Codex or another AI tool
 
-OpenCraft is also an MCP server. This prints the exact command for Claude Code, Codex, Grok Build and other MCP clients:
+OpenCraft is also an MCP server. Connect it once, then just ask.
+
+<div align="center">
+<img src="docs/images/mcp.gif" width="820" alt="A terminal connects OpenCraft to Claude Code, asks for a stone watchtower, and the tower goes up in the viewer">
+
+<sub>A real Claude Code session, shortened. The whole tower took 44 seconds.</sub>
+</div>
+
+**1. Connect it.** Run the line for your tool once, inside the `opencraft` folder:
 
 ```bash
-node bin/opencraft.js connect
+claude mcp add --scope user opencraft -- node "$PWD/src/server.js"
 ```
 
-Then ask your AI something like *"Build a small stone watchtower with OpenCraft"* and open the link it gives you.
+```bash
+codex mcp add opencraft -- node "$PWD/src/server.js"
+```
+
+For Grok Build and other MCP clients, `node bin/opencraft.js connect` prints what to use.
+
+**2. Ask.** Start `claude` or `codex` in any folder and say what you want:
+
+> Build a small stone watchtower with OpenCraft
+
+**3. Watch.** Open the link it gives you. The build appears there and changes as you keep talking, for example *"make the roof steeper"* or *"what do I still need to gather?"*
+
+To rebuild a picture, give the path of the file: *"Rebuild the house in ~/Pictures/house.png with OpenCraft"*.
 
 <details>
 <summary>All 18 tools</summary>

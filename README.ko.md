@@ -59,15 +59,35 @@ npm start
 
 브라우저에 http://localhost:4180 이 열리고 예시 건물 두 채가 보입니다. 화면은 영어가 기본이고, 오른쪽 위 **한국어**를 누르면 한국어로 바뀝니다. **AI 연결하기**에서 쓸 AI를 고른 뒤, 짓고 싶은 것을 적거나 캡처를 붙여넣습니다.
 
-### 쓰던 AI 도구에서 바로 쓰기
+### Claude Code, Codex에서 바로 쓰기
 
-OpenCraft는 MCP 서버이기도 합니다. 아래 명령이 Claude Code, Codex, Grok Build와 다른 MCP 앱에 넣을 내용을 알려줍니다.
+OpenCraft는 MCP 서버이기도 합니다. 한 번만 연결하면 말로 시킬 수 있습니다.
+
+<div align="center">
+<img src="docs/images/mcp.gif" width="820" alt="터미널에서 OpenCraft를 Claude Code에 연결하고 돌 망루를 부탁하자 화면에 망루가 올라가는 모습">
+
+<sub>실제 Claude Code 실행을 짧게 줄인 것입니다. 망루가 완성되기까지 44초 걸렸습니다.</sub>
+</div>
+
+**1. 연결하기.** `opencraft` 폴더 안에서 쓰는 도구에 맞는 줄을 한 번만 실행합니다.
 
 ```bash
-node bin/opencraft.js connect
+claude mcp add --scope user opencraft -- node "$PWD/src/server.js"
 ```
 
-연결한 뒤 AI에게 "오픈크래프트로 작은 돌 망루를 지어줘"처럼 말하고, AI가 준 링크를 열면 됩니다.
+```bash
+codex mcp add opencraft -- node "$PWD/src/server.js"
+```
+
+Grok Build와 다른 MCP 앱에 넣을 내용은 `node bin/opencraft.js connect`가 알려줍니다.
+
+**2. 시키기.** 아무 폴더에서나 `claude`나 `codex`를 켜고 원하는 것을 말합니다.
+
+> OpenCraft로 작은 돌 망루를 지어줘
+
+**3. 보기.** AI가 준 링크를 열면 건물이 나타납니다. "지붕을 더 가파르게 해줘", "더 모아야 할 재료가 뭐야?"처럼 이어서 말하면 화면도 따라 바뀝니다.
+
+사진 속 건물을 지으려면 파일 위치를 알려주세요. 예: "~/Pictures/house.png 속 집을 OpenCraft로 지어줘"
 
 ## 연결할 수 있는 AI
 
