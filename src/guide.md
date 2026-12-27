@@ -13,12 +13,12 @@ A build is a JSON spec: a palette, and parts made of operations. You design in a
 
 The goal is a build that lies exactly over the picture. You say what belongs together, the tools measure. Never count blocks along a wall and never work out perspective in your head: both are slow and wrong.
 
-1. **Call `create_build` right away** with `name`, `from_picture` and `read_walls`, and nothing else: two opposite corners of every flat piece of wall, read off the ruler of the attached pictures. Roughly right is enough, so do not zoom in first, and count nothing. The tool finds the camera, how large and how deep every body is, its roof, chimney, door, windows and railings, the blocks, and the land with its paths and pools. It saves all that as version 1.
-   - `front` is every wall that runs along with the largest wall facing the viewer, `side` every wall that runs away from the viewer. The fronts matter most: every part of the building needs one, also an upper floor, a wing or a shed. One piece is one flat face.
-   - Leave out roofs, chimneys, railings, and pieces hidden behind something else.
-2. **Look once.** The answer shows the picture next to version 1, with the pink outline of the build on the picture, and says how well they match. Do not measure again what already lies right.
-3. **One `edit_build` with all that is left**: wrong blocks, a door or window it missed, a part that is off by a block, something simple inside. New parts lie on top of the measured ones, so never write walls, roofs or land again.
-4. **Finish.** The answer to each save says whether to go on. When an edit made the match worse, go back with `base_version`, or leave it: the best version is kept. More rounds cost the person minutes and hardly ever help.
+1. **Call `create_build` right away** with `name`, `from_picture` and `read_walls`, and nothing else. In `read_walls` goes one box for every front wall: `faces` "front" and two opposite corners, read off the ruler of the attached pictures. A rough box is enough, so do not deliberate, do not zoom in and count nothing. The tool finds the camera, how large and how deep every body is, its sides, roof, chimney, door, windows and railings, the blocks, and the land with its paths and pools. It saves all that as version 1.
+   - A front is a wall that runs along with the largest wall facing the viewer. Every part of the building needs its own box, also an upper floor, a wing or a shed.
+   - Leave out the walls that run away from the viewer, roofs, chimneys, railings, and what is hidden behind something else.
+2. **Look once.** The answer shows the picture next to version 1, with the pink outline of the build on the picture, and says how well they match and what to do next. Usually that is to finish.
+3. **Correct in one `edit_build`, and only what is plainly wrong**: a block, a door it missed, a part that is off. New parts lie on top of the measured ones, so never write walls, roofs or land again.
+4. **Finish.** Offer to furnish the inside or to change things, but do not do it unasked: every round costs the person minutes. When an edit made the match worse, leave it: the best version is kept.
 5. **Name the blocks** by colour and texture, through `$palette` names, so a wrong guess is a one-line fix.
 6. **What is hidden** is closed the way the seen sides are. Tell the person which sides you inferred.
 

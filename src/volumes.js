@@ -126,7 +126,7 @@ const fine = b => b.x[1] - b.x[0] >= 2 && b.z[1] - b.z[0] >= 2 && b.y[1] - b.y[0
 
 /**
  * Give every front wall, { value, across, up }, its depth and roof. depth: known from a side wall, if any.
- * Returns bodies { x, y, z, roof: { style, over, steep } } in the same order, all ranges as [from, to) in blocks.
+ * Returns the camera, put right by up to a block, and bodies { x, y, z, roof: { style, over, steep } } in the same order, all ranges as [from, to) in blocks.
  */
 export function fitBodies(img, cam, fronts, { free = true, quick = false } = {}) {
   // Clear walls first, then the unclear ones around them.
@@ -157,7 +157,16 @@ export function fitBodies(img, cam, fronts, { free = true, quick = false } = {})
     }
     return { b, e };
   };
-  for (let pass = 0; pass < (quick ? 1 : 3); pass++) for (const i of order) {
+  // The camera came from one wall and may be off by part of a block. With whole bodies to go by it can be put right.
+  const settle = () => {
+    S = exact; const main = bodies[order[0]], p = [(main.x[0] + main.x[1]) / 2, (main.y[0] + main.y[1]) / 2, main.z[1]], put = eye => { cam = { ...cam, eye }; rough.cam = exact.cam = cam; }; let e = misfit(S, bodies);
+    for (const step of [0.4, 0.2, 0.1, 0.05]) for (let go = 0; go < 4; go++) {
+      const at = cam.eye, far = Math.hypot(...at.map((v, k) => v - p[k])), tries = [...[0, 1, 2].flatMap(k => [-step, step].map(d => at.map((v, j) => (j === k ? v + d : v)))), ...[-step, step].map(d => at.map((v, k) => p[k] + (v - p[k]) * (1 + d / far)))]; let best = null;
+      for (const eye of tries) { put(eye); const v = misfit(S, bodies); if (v < (best?.v ?? e) - 0.5) best = { v, eye }; }
+      put(best ? best.eye : at); if (!best) break; e = best.v;
+    }
+  };
+  for (let pass = 0; pass < (quick ? 1 : 3); pass++) { if (pass === 2) settle(); for (const i of order) {
     S = pass > 1 ? exact : rough; if ((pass === 1 && order.length === 1) || (pass < 2 && settled && !fronts[i].weak)) continue;
     const starts = [{ b: bodies[i], e: worth(bodies) }];
     // Without a block grid the distance is a rough guess from where the foot was pointed at, so try all around it.
@@ -166,12 +175,13 @@ export function fitBodies(img, cam, fronts, { free = true, quick = false } = {})
     const first = new Map(); for (const s of starts.sort((p, q) => p.e - q.e)) { const l = first.get(s.b.roof.style) || []; if (l.length < (pass > 1 ? 1 : 2)) l.push(s); first.set(s.b.roof.style, l); }
     const top = [...first.values()].flat().sort((p, q) => p.e - q.e).slice(0, pass > 1 ? 1 : 4).map(s => polish(i, s.b, s.e)).sort((p, q) => p.e - q.e);
     bodies = swap(bodies, i, top[0].b); bodies[i].runner = top.find(t => t.b.roof.style !== top[0].b.roof.style);
-  }
+  } }
+  if (!quick) settle();
   if (quick) return { bodies, e: worth(bodies) / S.n };
   // Pieces that had to be placed without a clear block grid must earn their place.
   S = exact; const keep = bodies.map((b, i) => !fronts[i].weak || misfit(S, bodies.filter((_, k) => k !== i)) - misfit(S, bodies) > 15);
   bodies = bodies.filter((_, i) => keep[i]); misfit(S, bodies);
-  return { bodies, keep, stage: exact };
+  return { bodies, keep, stage: exact, cam };
 }
 const size = b => (b.x[1] - b.x[0]) * (b.y[1] - b.y[0]);
 

@@ -83,7 +83,7 @@ function judge(b, n) {
   store.match(b.id, b.version, now);
   // Models like to go on polishing. Each round costs a minute or more and hardly ever helps after the first.
   const next = !before && now < 80 ? 'That is not close yet. Compare the two pictures. When a body is wrong or missing, call create_build again with read_walls for that wall only, pointed at more exactly; otherwise put it right with one edit_build.'
-    : !before ? 'That is close: bodies, roofs, land, doors and railings were measured, so leave them unless the pink outline is clearly off. Now one edit_build with everything that is still missing or has the wrong block, and a simple inside. Then finish.'
+    : !before ? 'That is close, so finish now with your answer, and offer to furnish the inside or change things. Only when the pictures plainly show a wrong block or a missing part, put that right first in one edit_build: parts with new names lie on top of what is there, so there is no need to read the spec or to look again.'
     : worse ? `Version ${before[0]} matched better (${before[1]}), so this change made it worse. If you know why, one more edit with base_version ${before[0]}. Otherwise finish: the best version is kept.`
       : b.version >= 3 ? 'Finish now with your answer. Further rounds do not help.' : 'Finish now, unless a whole part of the building is still missing or in the wrong place.';
   return `Match with the picture: ${now} of 100 (colours ${Math.round(f.colour * 100)}, outline ${Math.round(f.outline * 100)}). ${next}`;
@@ -343,13 +343,14 @@ export function fitBuild(n) {
 /** The direction of the camera, worked out once per picture. */
 const looks = new WeakMap(), direction = img => { if (!looks.has(img)) looks.set(img, orient(img)); return looks.get(img); };
 /** Read every wall the corners span, keep it for create_build, and show it as a map of letters. */
-function readFrom(img, cam, walls, n) {
+function readFrom(img, cam, walls, n, again = false) {
+  const start = cam;
   delete session.read[n]; if (!walls.length) return null;
   // Every front wall becomes a body with a depth and a roof. A side wall that ends at one says how deep it is.
   const facing = walls.filter(w => w.axis === 'z' && cam.eye[2] > w.value), sides = walls.filter(w => !facing.includes(w)), used = new Set();
   const fronts = facing.map(f => { const s = sides.find(s => s.axis === 'x' && f.across.includes(s.value) && s.across[1] === f.value && s.up[0] < f.up[1] && s.up[1] > f.up[0]); if (s) used.add(s); return { ...f, depth: s && s.across[1] - s.across[0] }; });
   let bodies = [], roofs = [], list = sides, kept = facing, stage = null;
-  if (fronts.length) { const fit = fitBodies(img, cam, fronts); ({ stage } = fit); bodies = [...fit.bodies, ...chimneys(img, cam, fit.bodies)]; const seen = seenOf(stage, bodies); kept = facing.filter((_, i) => fit.keep[i]); roofs = seen.roofs; list = [...seen.walls, ...sides.filter(s => !used.has(s))]; }
+  if (fronts.length) { const fit = fitBodies(img, cam, fronts); ({ stage, cam } = fit); session.cameras[n] = cam; bodies = [...fit.bodies, ...chimneys(img, cam, fit.bodies)]; const seen = seenOf(stage, bodies); kept = facing.filter((_, i) => fit.keep[i]); roofs = seen.roofs; list = [...seen.walls, ...sides.filter(s => !used.has(s))]; }
   // The first body gives the numbers: its lower left front corner is x 0, y 1, and it stands on z 0.
   const first = session.found[n] && bodies[0], by = first ? { x: first.x[0], y: first.y[0] - 1, z: first.z[1] } : { x: 0, y: 0, z: 0 };
   const around = stage && land(stage, bodies, by);
@@ -359,6 +360,18 @@ function readFrom(img, cam, walls, n) {
   }
   if (!list.length) return null;
   const reads = readWalls(list.map(w => ({ axis: w.axis, flat: { ...flatten(img, cam, w.axis, w.value, w.across, w.up, 16), mask: w.mask } }))); if (!reads) return null;
+  // A wide roof on a narrow body can pass for a wide body. Then the ends of its wall show sky or grass: try again without them.
+  if (!again) {
+    let odd = false;
+    const better = kept.map((f, b) => {
+      const i = list.findIndex(w => w.body === b && w.axis === 'z'); if (i < 0) return f;
+      const w = list[i], W = w.across[1] - w.across[0], rows = reads[i].rows.map((r, j) => [r, j]).filter(([, j]) => w.up[1] - 1 - j < w.eaves), bare = c => { const seen = rows.filter(([, j]) => w.mask[j * W + c]); return seen.length >= 2 && seen.filter(([r]) => !r[c]).length >= seen.length * 0.7; };
+      let l = 0, r = 0; while (l < 3 && bare(l)) l++; while (r < 3 && bare(W - 1 - r)) r++;
+      if (!(l + r) || W - l - r < 3) return f;
+      odd = true; const x = w.across[0] + by.x; return { ...f, across: [x + l, x + W - r], up: [...bodies[b].y].map(v => v + by.y), value: bodies[b].z[1] + by.z };
+    });
+    if (odd) { session.cameras[n] = start; return readFrom(img, start, [...better, ...sides], n, true); }
+  }
   let d = draft(list, reads, cam.eye, bodies, roofs);
   const ground = around ? [{ name: 'Land', kind: 'terrain', ops: around.ops }] : [], rails = bodies.length ? railings(img, cam, [...ground, ...d.parts], bodies, y => [...ground, ...draft(list, reads.map((r, i) => ({ ...r, rows: r.rows.map((row, j) => (list[i].body !== undefined && list[i].up[0] === y && list[i].up[1] - 1 - j === y ? row.map(() => null) : row)) })), cam.eye, bodies, roofs).parts]) : [];
   if (rails.length) {

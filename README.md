@@ -98,7 +98,8 @@ Every edge in Minecraft runs in one of three directions. OpenCraft uses that to 
 1. **Camera.** The directions in which straight lines meet give the camera's angle and field of view.
 2. **Scale.** The repeating block edges on a wall tell how many blocks wide and high it is.
 3. **Shape.** Each wall is flattened and read block by block. Depth and roof shape are found by trying candidates and keeping the one that matches the picture best.
-4. **Details.** The AI starts from that draft, adds doors, chimneys and the sides nobody can see, and compares the result with the picture.
+4. **Details.** Chimneys, doors, small windows and railings are put on one at a time and kept only when the picture looks more like the build with them. The land gets its paths, terraces and pools.
+5. **The AI** only points at the walls to begin with, and at the end corrects what is left. The first version is there within seconds of its first answer.
 
 ## Accuracy and limits
 
@@ -114,7 +115,7 @@ One run per building with Grok, scored against the known answer:
 Not proven yet:
 
 - **Real game screenshots.** Shaders, resource packs, trees and cropped captures will lower these scores.
-- **Small annexes and upper floors.** On random unseen houses the main building was right in 22 of 24, but 8 of 13 attached parts were wrong.
+- **Small annexes and upper floors.** On random unseen houses the main building was right in 21 of 24, but half of the 14 attached parts were wrong. When a draft does not match the picture, the AI is told to point again.
 - **Hidden sides** are a guess. No single picture shows them.
 - **Loading exports in the game.** The files are checked by tests, not yet in a running copy of Minecraft.
 - **API key connections** are tested against stand-in servers, not live accounts.
