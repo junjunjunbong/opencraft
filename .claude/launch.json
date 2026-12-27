@@ -1,1 +1,0 @@
-{ "version": "0.0.1", "configurations": [ { "name": "opencraft", "runtimeExecutable": "node", "runtimeArgs": ["src/web.js"], "port": 4180 } ] }

@@ -1,0 +1,120 @@
+<div align="center">
+
+# OpenCraft
+
+**말, 설계도, 캡처 한 장을 마인크래프트 건축물로 바꿉니다. 뜯어보고, 미리 지어보고, 블록 하나씩 따라 지을 수 있습니다.**
+
+[![Tests](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml/badge.svg)](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml)
+![Minecraft Java 1.21.4](https://img.shields.io/badge/Minecraft%20Java-1.21.4-5b8c3e)
+![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
+![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)
+
+[English](README.md) · 한국어
+
+<img src="docs/images/build.gif" width="640" alt="여관이 한 단계씩 지어진 뒤 한 바퀴 도는 모습">
+
+</div>
+
+OpenCraft는 내 컴퓨터에서 도는 웹 앱이자 [MCP](https://modelcontextprotocol.io) 서버입니다. 설계는 이미 쓰고 있는 AI가 맡고, OpenCraft는 사진을 재고, 결과를 그려 보여주고, 재료를 세고, 게임에 넣을 파일을 만듭니다.
+
+> [!NOTE]
+> 초기 버전입니다. [아직 확인하지 못한 것](#정확도와-한계)을 먼저 봐주세요.
+
+## 사진 한 장으로 건물 전체를
+
+| AI에게 준 사진 | 지은 결과, 같은 각도 | 같은 건물을 다른 쪽에서 |
+| :---: | :---: | :---: |
+| <img src="docs/images/farmhouse-photo.png" alt="빨간 지붕 농가 사진"> | <img src="docs/images/farmhouse-build.png" alt="같은 각도에서 본 농가 결과"> | <img src="docs/images/farmhouse-other.png" alt="사진에 안 보이던 왼쪽에서 본 농가 결과"> |
+| <img src="docs/images/modern-photo.png" alt="현대식 2층 집 사진"> | <img src="docs/images/modern-build.png" alt="같은 각도에서 본 현대식 집 결과"> | <img src="docs/images/modern-other.png" alt="다른 쪽에서 본 현대식 집 결과"> |
+
+왼쪽 사진만 보고 Grok이 지었습니다. 사진은 OpenCraft가 직접 그린 시험 장면입니다. 정답을 알고 있어서 결과를 채점할 수 있습니다.
+
+## 할 수 있는 일
+
+- **사진으로 짓기.** 캡처를 붙여넣으면 같은 건물을 3D로 만들고, 사진 위에 겹쳐 확인할 수 있습니다.
+- **말로 짓기.** 원하는 건물을 적고 대화로 계속 고칩니다. 모든 버전이 남습니다.
+- **뜯어보기.** 한 층씩 보거나, 층을 벌려 보거나, 단계마다 필요한 재료를 보며 따라 지을 수 있습니다.
+- **서바이벌과 크리에이티브.** 서바이벌에서는 가진 자원으로 어디까지 짓는지, 무엇을 어떤 순서로 만들고 더 모아야 하는지 계산합니다. 모자란 블록은 가진 블록으로 바꿔줍니다.
+- **인벤토리.** 게임과 같은 모양으로 보여줍니다. 글로 적거나, 캡처에서 읽거나, 자바판 월드와 연결해 맞춰 둘 수 있습니다.
+- **게임에 넣기.** Litematica, WorldEdit, 데이터팩으로 내보내거나 월드에 바로 설치합니다.
+
+| 서바이벌: 모자란 블록은 흐리게 | 층을 벌려 보기 |
+| :---: | :---: |
+| <img src="docs/images/survival.jpg" alt="인벤토리와 모자란 재료가 보이는 서바이벌 화면"> | <img src="docs/images/layers.jpg" alt="층을 벌려 놓은 여관"> |
+
+## 시작하기
+
+[Node.js](https://nodejs.org) 22.13 이상이 필요합니다.
+
+```bash
+git clone https://github.com/junjunjunbong/opencraft.git
+cd opencraft
+npm install
+npm start
+```
+
+브라우저에 http://localhost:4180 이 열리고 예시 건물 두 채가 보입니다. **AI 연결하기**에서 쓸 AI를 고른 뒤, 짓고 싶은 것을 적거나 캡처를 붙여넣습니다.
+
+### 쓰던 AI 도구에서 바로 쓰기
+
+OpenCraft는 MCP 서버이기도 합니다. 아래 명령이 Claude Code, Codex, Grok Build와 다른 MCP 앱에 넣을 내용을 알려줍니다.
+
+```bash
+node bin/opencraft.js connect
+```
+
+연결한 뒤 AI에게 "오픈크래프트로 작은 돌 망루를 지어줘"처럼 말하고, AI가 준 링크를 열면 됩니다.
+
+## 연결할 수 있는 AI
+
+| 방식 | 종류 |
+| --- | --- |
+| 설치한 도구 | Grok Build (추천), Claude Code, Codex |
+| API 키 | xAI, Claude, OpenAI, Gemini, OpenRouter |
+| 내 컴퓨터 | Ollama, LM Studio, OpenAI 호환 서버 |
+
+설치한 도구는 직접 로그인한 상태 그대로 실행합니다. OpenCraft는 그 로그인 정보를 보거나 저장하지 않습니다. API 키는 이 컴퓨터의 `~/.opencraft`에만 저장됩니다. 사진과 글은 고른 AI에게만 전달됩니다.
+
+## 사진을 읽는 방법
+
+마인크래프트의 모든 모서리는 세 방향으로만 뻗어 있습니다. OpenCraft는 이 점을 이용해 AI의 눈대중 대신 픽셀로 잽니다.
+
+1. **카메라.** 직선들이 모이는 방향으로 카메라 각도와 시야각을 구합니다.
+2. **크기.** 벽에 반복되는 블록 경계로 가로세로가 몇 칸인지 구합니다.
+3. **모양.** 벽을 정면으로 펴서 칸마다 어떤 블록인지 읽습니다. 깊이와 지붕은 후보를 세워 보고 사진과 가장 잘 맞는 것을 고릅니다.
+4. **세부.** AI가 이 초안에 문, 굴뚝, 안 보이는 면을 더하고 사진과 비교합니다.
+
+## 정확도와 한계
+
+Grok으로 건물마다 한 번씩 짓고 정답과 비교한 값입니다.
+
+| 장면 | 제자리에 놓인 블록 | 윤곽 일치 | 시간 |
+| --- | ---: | ---: | ---: |
+| 농가 | 93% | 98% | 16분 |
+| 현대식 집 | 96% | 80% | 26분 |
+
+"제자리에 놓인 블록"은 안 보이는 면까지 포함해 겉면의 블록이 얼마나 겹치는지를 잰 값이고, 재질은 따지지 않습니다. 현대식 집은 둘레의 잔디 없이 테라스와 수영장만 만들어져 윤곽 점수가 낮습니다.
+
+아직 확인하지 못한 것:
+
+- **실제 게임 캡처.** 셰이더, 리소스팩, 나무, 잘린 화면에서는 점수가 내려갈 수 있습니다.
+- **옆에 붙은 작은 건물과 위층.** 처음 보는 무작위 집에서 본채는 24채 중 22채가 맞았지만, 붙은 부분은 13개 중 8개가 틀렸습니다.
+- **안 보이는 면**은 추측입니다. 사진 한 장으로는 알 수 없습니다.
+- **게임에서 열어보기.** 내보낸 파일은 테스트로만 확인했고, 실제 게임에서는 아직 열어보지 않았습니다.
+- **API 키 연결**은 실제 계정이 아니라 시험용 서버로만 확인했습니다.
+
+## 개발
+
+```bash
+npm test
+```
+
+코드 구성은 [영어 README](README.md#development)에, 고친 내용을 보내는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
+
+## 출처
+
+블록 데이터는 [minecraft-data](https://github.com/PrismarineJS/minecraft-data), 제작법은 [mcmeta](https://github.com/misode/mcmeta), 3D 화면은 [three.js](https://threejs.org)를 씁니다. 블록 무늬는 코드로 그린 것이며 게임의 텍스처는 들어 있지 않습니다.
+
+---
+
+마인크래프트 공식 제품이 아닙니다. Mojang 또는 Microsoft의 승인을 받지 않았고 관련도 없습니다.

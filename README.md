@@ -1,59 +1,145 @@
+<div align="center">
+
 # OpenCraft
 
-말, 설계도, 캡처를 마인크래프트 건축물로 바꾸는 AI 도구입니다. 완성된 건물은 3D로 돌려보고, 한 층씩 뜯어보고, 순서대로 따라 짓거나 게임에 바로 넣을 수 있습니다. 자바판 1.21.4 블록 기준입니다.
+**Turn a sentence, a blueprint or a screenshot into a Minecraft build you can take apart, simulate and follow block by block.**
 
-## 시작하기
+[![Tests](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml/badge.svg)](https://github.com/junjunjunbong/opencraft/actions/workflows/test.yml)
+![Minecraft Java 1.21.4](https://img.shields.io/badge/Minecraft%20Java-1.21.4-5b8c3e)
+![Node 22.13+](https://img.shields.io/badge/Node-22.13%2B-339933)
+![MCP server](https://img.shields.io/badge/MCP-server-6b4a31)
 
-Node 22.13 이상이 필요합니다.
+English · [한국어](README.ko.md)
+
+<img src="docs/images/build.gif" width="640" alt="An inn going up step by step in OpenCraft, then turning around">
+
+</div>
+
+OpenCraft is a desktop web app and an [MCP](https://modelcontextprotocol.io) server that run on your own computer. The AI you already use does the designing. OpenCraft measures the picture, draws the result, counts the materials and writes files for the game.
+
+> [!NOTE]
+> Early version. The app's screens are in Korean for now; the MCP tools are in English. See [what is not proven yet](#accuracy-and-limits).
+
+## One picture in, a full building out
+
+| Picture given to the AI | What it built, same angle | The same build from another side |
+| :---: | :---: | :---: |
+| <img src="docs/images/farmhouse-photo.png" alt="Picture of a farmhouse with a red roof"> | <img src="docs/images/farmhouse-build.png" alt="The rebuilt farmhouse from the same angle"> | <img src="docs/images/farmhouse-other.png" alt="The rebuilt farmhouse from its hidden left side"> |
+| <img src="docs/images/modern-photo.png" alt="Picture of a modern two-storey house"> | <img src="docs/images/modern-build.png" alt="The rebuilt modern house from the same angle"> | <img src="docs/images/modern-other.png" alt="The rebuilt modern house from another side"> |
+
+Built by Grok from the left picture alone. The pictures are test scenes drawn by OpenCraft's own renderer, so the right answer is known and the result can be scored.
+
+## Features
+
+- **Build from a picture.** Paste a capture and get the same building in 3D, then lay it over the picture to check it.
+- **Build from words.** Describe it, then keep changing it in conversation. Every version is kept.
+- **Take it apart.** Go through it floor by floor, pull the layers apart, or follow it step by step with the materials for each step.
+- **Survival and creative.** In survival, OpenCraft works out how far your resources reach, what to craft in which order and what to gather. It can also swap in blocks you do own.
+- **Your inventory.** Shown the way the game shows it. Type it in, read it from a screenshot, or link a Java world and keep it in step.
+- **Into the game.** Export to Litematica, WorldEdit or a data pack, or install straight into a world.
+
+| Survival: missing blocks fade out | Layers pulled apart |
+| :---: | :---: |
+| <img src="docs/images/survival.jpg" alt="Survival view with an inventory and a list of missing materials"> | <img src="docs/images/layers.jpg" alt="An inn with its layers pulled apart"> |
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) 22.13 or newer.
 
 ```bash
+git clone https://github.com/junjunjunbong/opencraft.git
+cd opencraft
 npm install
 npm start
 ```
 
-브라우저에서 http://localhost:4180 을 열고 **AI 연결**에서 쓸 AI를 고릅니다.
+Your browser opens http://localhost:4180 with two example builds. Click **AI 연결하기** (connect an AI), pick one, and type or paste what you want built.
 
-## 할 수 있는 일
+### Use it from your own AI tool
 
-- **사진으로 짓기**: 건물 캡처를 붙여넣으면 같은 건물을 3D로 만듭니다.
-- **말로 짓기**: 원하는 건물을 적으면 AI가 설계하고, 대화로 계속 고칩니다.
-- **크리에이티브와 서바이벌**: 서바이벌에서는 가진 자원으로 어디까지 지을 수 있는지 미리 돌려보고, 모자란 재료를 가진 것으로 바꿔줍니다.
-- **인벤토리**: 게임과 같은 모양의 창에서 자원을 정리합니다. 인벤토리 캡처를 읽거나, 자바판 월드 저장 파일과 연결할 수 있습니다.
-- **내보내기**: Litematica, WorldEdit, 데이터팩, 또는 월드에 직접 넣기.
-
-## 사진에서 크기를 재는 방법
-
-마인크래프트의 모든 모서리는 세 방향으로만 뻗어 있습니다. OpenCraft는 이 점을 이용해 AI의 눈대중 대신 픽셀로 잽니다.
-
-1. 사진 속 직선들이 모이는 방향으로 카메라 각도와 시야각을 구합니다.
-2. 벽에 반복되는 블록 경계로 건물이 몇 칸인지 구합니다.
-3. 벽마다 얼마나 안쪽에 있는지 찾고, 정면으로 펴서 칸마다 어떤 블록인지 읽습니다. 건물의 깊이와 지붕 모양은 후보를 하나씩 세워 보며 사진과 가장 잘 맞는 것으로 정합니다. 이렇게 읽은 벽과 지붕이 초안이 되고, AI는 문과 굴뚝 같은 세부와 안 보이는 부분을 맡습니다.
-4. 만든 건물을 사진 위에 겹쳐 어긋난 곳을 고칩니다.
-
-아직 게임의 실제 캡처로는 충분히 검증하지 않았습니다. 잘라낸 캡처와 기울어진 사진은 결과가 부정확할 수 있습니다.
-
-## 연결할 수 있는 AI
-
-| 방식 | 종류 |
-| --- | --- |
-| 설치한 도구 | Grok Build (추천), Claude Code, Codex |
-| API 키 | xAI, Claude, OpenAI, Gemini, OpenRouter |
-| 내 컴퓨터 | Ollama, LM Studio, OpenAI 호환 서버 |
-
-설치한 도구는 직접 로그인한 상태 그대로 실행합니다. OpenCraft는 로그인 정보를 보거나 저장하지 않습니다. API 키는 이 컴퓨터에만 저장됩니다.
-
-## 다른 AI 앱에서 쓰기 (MCP)
+OpenCraft is also an MCP server. This prints the exact command for Claude Code, Codex, Grok Build and other MCP clients:
 
 ```bash
-claude mcp add --scope user opencraft -- node "<이 폴더>/src/server.js"
+node bin/opencraft.js connect
 ```
 
-Codex와 Grok Build용 명령은 앱의 **AI 연결** 창에 있습니다.
+Then ask your AI something like *"Build a small stone watchtower with OpenCraft"* and open the link it gives you.
 
-## 개발
+<details>
+<summary>All 18 tools</summary>
 
-- `npm test` 전체 테스트
-- `node scripts/eval-picture.mjs modern claude-code <결과 폴더> claude-haiku-5-5` 정답이 있는 건물을 사진으로 보여주고 얼마나 똑같이 짓는지 채점 (고른 AI의 사용량이 듭니다)
-- `src/camera.js` 사진 측정, `src/walls.js` 벽의 블록 읽기, `src/build.js` 설계도를 블록으로, `src/survival.js` 자원 계산, `src/tools.js` AI가 쓰는 도구, `viewer/` 화면
+| Tool | What it does |
+| --- | --- |
+| `guide` | How to design a good build |
+| `create_build`, `edit_build` | Make a build, or change parts of it as a new version |
+| `look`, `read_layer`, `get_spec`, `list_builds` | Check a build in pictures, one layer at a time, or as data |
+| `look_at_picture`, `measure_picture`, `compare_picture` | Zoom into a picture, measure it, and lay the build over it |
+| `find_blocks` | Search the block list |
+| `get_player`, `set_player`, `read_inventory_picture` | Game mode and what the player owns |
+| `check_resources`, `fit_to_resources` | What is missing in survival, and swaps that fit |
+| `export_build`, `place_in_world` | Files for the game, or straight into a world |
 
-마인크래프트 공식 제품이 아닙니다. Mojang 또는 Microsoft의 승인을 받지 않았고 관련도 없습니다.
+</details>
+
+## Supported AI
+
+| How | Which |
+| --- | --- |
+| Tools you have installed | Grok Build (recommended), Claude Code, Codex |
+| API keys | xAI, Claude, OpenAI, Gemini, OpenRouter |
+| On your computer | Ollama, LM Studio, any OpenAI-compatible server |
+
+Installed tools run as they are, with your own sign-in. OpenCraft never sees or stores that sign-in. API keys are saved only on your computer, in `~/.opencraft`. Pictures and text go to the AI you pick and nowhere else.
+
+## How it reads a picture
+
+Every edge in Minecraft runs in one of three directions. OpenCraft uses that to measure pixels instead of trusting the AI's eye.
+
+1. **Camera.** The directions in which straight lines meet give the camera's angle and field of view.
+2. **Scale.** The repeating block edges on a wall tell how many blocks wide and high it is.
+3. **Shape.** Each wall is flattened and read block by block. Depth and roof shape are found by trying candidates and keeping the one that matches the picture best.
+4. **Details.** The AI starts from that draft, adds doors, chimneys and the sides nobody can see, and compares the result with the picture.
+
+## Accuracy and limits
+
+One run per building with Grok, scored against the known answer:
+
+| Scene | Blocks in the right place | Outline match | Time |
+| --- | ---: | ---: | ---: |
+| Farmhouse | 93% | 98% | 16 min |
+| Modern house | 96% | 80% | 26 min |
+
+"Blocks in the right place" is the overlap of all outer blocks, hidden sides included, whatever their material. The modern house's outline is lower because its terrace and pool came out without the lawn around them.
+
+Not proven yet:
+
+- **Real game screenshots.** Shaders, resource packs, trees and cropped captures will lower these scores.
+- **Small annexes and upper floors.** On random unseen houses the main building was right in 22 of 24, but 8 of 13 attached parts were wrong.
+- **Hidden sides** are a guess. No single picture shows them.
+- **Loading exports in the game.** The files are checked by tests, not yet in a running copy of Minecraft.
+- **API key connections** are tested against stand-in servers, not live accounts.
+
+## Development
+
+```bash
+npm test
+```
+
+| Path | What is there |
+| --- | --- |
+| `src/camera.js`, `src/walls.js`, `src/volumes.js` | Reading a picture: camera, wall blocks, depth and roofs |
+| `src/build.js`, `src/render.js` | Turning a design into blocks, and drawing it without a browser |
+| `src/survival.js`, `src/items.js` | Resources, crafting and substitutions |
+| `src/tools.js`, `src/guide.md` | The MCP tools and what the AI is taught |
+| `src/agent/` | Connections to each AI |
+| `viewer/` | The app's screens |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
+
+## Credits
+
+Block data comes from [minecraft-data](https://github.com/PrismarineJS/minecraft-data), recipes and tags from [mcmeta](https://github.com/misode/mcmeta). The 3D view uses [three.js](https://threejs.org). Block textures are drawn by code; no game textures are included.
+
+---
+
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.

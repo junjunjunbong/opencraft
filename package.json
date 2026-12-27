@@ -3,7 +3,24 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Design, inspect layer by layer, and place Minecraft builds through MCP",
+  "description": "Turn words, blueprints or screenshots into Minecraft builds you can take apart, simulate and follow",
+  "keywords": [
+    "minecraft",
+    "mcp",
+    "mcp-server",
+    "ai",
+    "3d",
+    "voxel",
+    "litematica",
+    "worldedit",
+    "schematic"
+  ],
+  "homepage": "https://github.com/junjunjunbong/opencraft#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/junjunjunbong/opencraft.git"
+  },
+  "bugs": "https://github.com/junjunjunbong/opencraft/issues",
   "bin": {
     "opencraft": "bin/opencraft.js"
   },
