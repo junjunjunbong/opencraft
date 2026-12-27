@@ -4,7 +4,7 @@ import { block, catalog, family } from './blocks.js';
 import { tileFor, draw } from './textures.js';
 
 /** Perceived lightness and the two colour directions, 0 to 100. */
-function lab([r, g, b]) {
+export function lab([r, g, b]) {
   const l = v => { v = Math.max(0, Math.min(255, v)) / 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; }, f = t => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116), R = l(r), G = l(g), B = l(b);
   const x = f((R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047), y = f(R * 0.2126 + G * 0.7152 + B * 0.0722), z = f((R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883);
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
@@ -143,39 +143,69 @@ export function nameRoof(colours, light, sloped) {
 }
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+/** What the seen walls of a body tell about the others: a foundation or beam that goes all round, and posts at the corners. */
+function rhythm(own, wall, b) {
+  const bands = [], sure = k => k && (k.sure >= 0.35 || k.list.length >= 4) ? k.name : null, common = l => { const c = new Map(); for (const n of l) c.set(n, (c.get(n) || 0) + 1); return [...c].sort((p, q) => q[1] - p[1])[0]; };
+  for (let y = b.y[0]; y < b.y[1]; y++) {
+    const row = own.flatMap(w => { const r = w.read.rows[w.up[1] - 1 - y] || []; return r.filter((k, i) => k && i && i < r.length - 1).map(sure); }).filter(Boolean), odd = row.filter(n => n !== wall && !/glass/.test(n)); if (row.length < 3 || odd.length < row.length * 0.65) continue;
+    bands.push({ y, block: common(odd)[0] });
+  }
+  const front = own.find(w => w.axis === 'z'), edge = i => common((front?.read.rows || []).filter((_, j) => front.up[1] - 1 - j < b.y[1]).map(r => sure(r.at(i))).filter(Boolean)), [l, r] = [edge(0), edge(-1)], tall = b.y[1] - b.y[0];
+  const post = l && r && l[0] === r[0] && l[0] !== wall && !/glass/.test(l[0]) && l[1] + r[1] >= tall * 1.2 ? l[0] : null;
+  return { bands, post };
+}
+
 /**
  * Turn walls that were read into the first draft of a build. bodies: from fitBodies, with walls and roofs from seenOf.
  * Every body is closed with its main block and gets its roof; on it comes exactly what the picture shows. Blocks that were
- * hard to tell become the main block of their body. Walls without a body are drawn as they are.
+ * hard to tell become the main block of their body. Walls without a body are drawn as they are. What the picture hides
+ * goes on the way the seen sides do. Returns the operations, all together and as named parts.
  */
 export function draft(walls, reads, eye, bodies = [], roofs = []) {
-  const letter = new Map(), of = n => { if (!letter.has(n)) letter.set(n, LETTERS[letter.size] || '#'); return letter.get(n); }, ops = [], maps = [];
+  const letter = new Map(), of = n => { if (!letter.has(n)) letter.set(n, LETTERS[letter.size] || '#'); return letter.get(n); }, ops = [], stack = [], back = [], maps = [];
   const main = (list, gable) => { const c = new Map(); for (const w of list) w.read.rows.forEach((r, j) => { if (gable !== undefined && w.up[1] - 1 - j >= w.eaves !== gable) return; for (const k of r) if (k && !/glass/.test(k.name)) c.set(k.name, (c.get(k.name) || 0) + 1); }); return [...c].sort((a, b) => b[1] - a[1])[0]?.[0]; };
   const list = walls.map((w, i) => ({ ...w, read: reads[i], at: eye['xyz'.indexOf(w.axis)] > w.value ? w.value - 1 : w.value }));
   const about = bodies.map((b, i) => {
-    const own = list.filter(w => w.body === i), wall = main(own, false) || main(own) || 'stone', { style, over, steep } = b.roof, lights = own.filter(w => w.axis === 'z').map(w => w.read.light), light = lights[0] || (own[0]?.read.light || 0.64) / 0.75;
+    const own = list.filter(w => w.body === i), wall = main(own, false) || main(own) || 'stone', { style } = b.roof, lights = own.filter(w => w.axis === 'z').map(w => w.read.light), light = lights[0] || (own[0]?.read.light || 0.64) / 0.75;
     const roof = style === 'none' ? null : nameRoof(roofs[i], light, style !== 'flat') || (style === 'flat' ? wall : 'oak'), gable = main(own, true) || wall;
     for (const w of own) w.main = wall;
-    return { ...b, wall, block: roof, gable };
+    return { ...b, wall, block: roof, gable, own };
   });
-  const span = b => [[b.x[0], b.y[0], b.z[0]], [b.x[1] - 1, b.y[1] - 1, b.z[1] - 1]];
+  const span = b => [[b.x[0], b.y[0], b.z[0]], [b.x[1] - 1, b.y[1] - 1, b.z[1] - 1]], low = Math.min(...about.map(b => b.y[0]));
   // Where two bodies overlap, the larger one stays whole.
   const big = b => (b.x[1] - b.x[0]) * (b.y[1] - b.y[0]) * (b.z[1] - b.z[0]);
   for (const [i, b] of [...about].sort((p, q) => big(q) - big(p)).entries()) {
-    const [from, to] = span(b); ops.push({ type: 'box', mode: 'walls', from, to, block: b.wall, ...(i ? { only: 'air' } : {}) });
-    if (b.roof.style === 'none') ops.push({ type: 'box', from: [from[0], to[1], from[2]], to, block: b.wall, ...(i ? { only: 'air' } : {}) });
+    const [from, to] = span(b), only = i ? { only: 'air' } : {}, out = b.chimney ? stack : ops;
+    if (!b.chimney) {
+      const { bands, post } = rhythm(b.own, b.wall, b);
+      if (post) for (const x of [from[0], to[0]]) for (const z of [from[2], to[2]]) ops.push({ type: 'line', from: [x, from[1], z], to: [x, to[1], z], block: post, ...only });
+      // The lowest band is a foundation, so it carries the floor as well.
+      for (const { y, block } of bands) ops.push({ type: 'box', ...(y === low ? {} : { mode: 'walls' }), from: [from[0], y, from[2]], to: [to[0], y, to[2]], block, only: 'air' });
+    }
+    out.push({ type: 'box', mode: 'walls', from, to, block: b.wall, only: 'air' });
+    if (b.roof.style === 'none') out.push({ type: 'box', from: [from[0], to[1], from[2]], to, block: b.wall, only: 'air' });
   }
+  const taken = (b, x, y, z) => about.some(q => q !== b && x >= q.x[0] && x < q.x[1] && y >= q.y[0] && y < q.y[1] && z >= q.z[0] && z < q.z[1]);
   for (const w of list) {
     w.main ||= main([w]); if (!w.main) continue;
-    const key = {}, unsure = k => k.sure < 0.35 && k.list.length < 4;
+    const key = {}, unsure = k => k.sure < 0.35 && k.list.length < 4, body = about[w.body];
     const rows = w.read.rows.map(r => r.map(k => { if (!k) return '.'; const n = unsure(k) ? w.main : k.name, c = of(n); key[c] = n; return c; }).join(''));
-    ops.push({ type: 'pattern', axis: w.axis, at: w.at, from: [w.across[0], w.up[0]], rows, key });
+    (body?.chimney ? stack : ops).push({ type: 'pattern', axis: w.axis, at: w.at, from: [w.across[0], w.up[0]], rows, key });
     maps.push({ ...w, rows: w.read.rows.map(r => r.map(k => (!k ? '.' : unsure(k) ? '?' : of(k.name))).join('')) });
+    if (!body || body.chimney) continue;
+    // The wall on the far side gets the same windows, as long as they are windows and not whole fronts of glass.
+    const pane = (i, j) => { const k = w.read.rows[j]?.[i]; return k && /glass/.test(k.name); }, large = new Set(), done = new Set();
+    w.read.rows.forEach((r, j) => r.forEach((_, i) => { if (!pane(i, j) || done.has(`${i},${j}`)) return; const q = [[i, j]], l = []; done.add(`${i},${j}`); while (q.length) { const [a, c] = q.pop(); l.push(`${a},${c}`); for (const [p, s] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (pane(a + p, c + s) && !done.has(`${a + p},${c + s}`)) { done.add(`${a + p},${c + s}`); q.push([a + p, c + s]); } } if (l.length > 6) for (const c of l) large.add(c); }));
+    const far = w.axis === 'z' ? body.z[0] : w.at === body.x[0] ? body.x[1] - 1 : body.x[0], out = w.axis === 'z' ? -1 : w.at === body.x[0] ? 1 : -1, cells = new Map();
+    w.read.rows.forEach((r, j) => r.forEach((k, i) => { if (!k || unsure(k) || !/glass/.test(k.name) || large.has(`${i},${j}`)) return; const y = w.up[1] - 1 - j, c = w.across[0] + i, at = w.axis === 'z' ? [c, y, far] : [far, y, c]; if (y < body.y[1] && !taken(body, ...at) && !taken(body, at[0] + (w.axis === 'x' ? out : 0), y, at[2] + (w.axis === 'z' ? out : 0))) cells.set(k.name, [...(cells.get(k.name) || []), at]); }));
+    for (const [block, at] of cells) back.push({ type: 'set', at, block });
   }
+  const roofed = [];
   for (const b of about) {
     const { style, over: o, steep } = b.roof, [[x0, , z0], [x1, , z1]] = span(b), y = b.y[1];
-    if (style === 'flat') ops.push({ type: 'box', from: [x0 - o, y, z0 - o], to: [x1 + o, y, z1 + o], block: b.block, only: 'air' });
-    else if (style !== 'none') ops.push({ type: 'roof', style: style.split('-')[0], ...(style[6] ? { axis: style[6], gable: b.gable } : {}), from: [x0, z0], to: [x1, z1], y, overhang: o, ...(steep ? { steep: true } : {}), block: b.block, only: 'air' });
+    if (style === 'flat') roofed.push({ type: 'box', from: [x0 - o, y, z0 - o], to: [x1 + o, y, z1 + o], block: b.block, only: 'air' });
+    else if (style !== 'none') roofed.push({ type: 'roof', style: style.split('-')[0], ...(style[6] ? { axis: style[6], gable: b.gable } : {}), from: [x0, z0], to: [x1, z1], y, overhang: o, ...(steep ? { steep: true } : {}), block: b.block, only: 'air' });
   }
-  return { ops, maps, bodies: about, key: Object.fromEntries([...letter].map(([n, c]) => [c, n])) };
+  const parts = [['Walls', ops], ['Windows on hidden sides', back], ['Chimney', stack], ['Roof', roofed]].filter(([, l]) => l.length).map(([name, l]) => ({ name, ops: l }));
+  return { ops: parts.flatMap(p => p.ops), parts, maps, bodies: about.map(({ own, ...b }) => b), key: Object.fromEntries([...letter].map(([n, c]) => [c, n])) };
 }

@@ -7,7 +7,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'cross-spawn';
 import { HOME } from '../home.js';
-import { viewer, session } from '../tools.js';
+import { viewer, session, TOOLS, schemaOf } from '../tools.js';
 import { check, cleanEnv, modelOf, GROK_ENV } from './providers.js';
 import { AgentError } from './api.js';
 
@@ -92,13 +92,17 @@ export async function runCodex({ p: info, system, prompt, images, on, signal }) 
   if (!ok) { const t = fail || run.error(); throw new AgentError(reason(t), t); }
 }
 
+// Grok looks tools up one by one before it uses them. With the usual ones at hand it can start at once.
+const READY = `The tools are reached with use_tool. These need no search_tool first:\n${['create_build', 'edit_build'].map(n => { const t = TOOLS.find(x => x.name === n); return `- opencraft__${n}: ${t.description} Input: ${JSON.stringify(schemaOf(t))}`; }).join('\n')}`;
+
 /** Grok Build speaks the Agent Client Protocol: JSON-RPC over stdin and stdout. */
-export async function runGrok({ p: info, system, prompt, images, on, signal }) {
+export async function runGrok({ p: info, system, prompt, images, measured, on, signal }) {
   const run = await start('grok-build', dir => {
     // The profile leaves only the two tools Grok uses to reach MCP servers.
     const f = path.join(dir, 'opencraft.md');
-    fs.writeFileSync(f, `---\nname: opencraft\ndescription: Designs Minecraft builds with the OpenCraft tools\ntools: search_tool, use_tool\n---\n${system}\n`);
-    return { args: ['agent', '--no-leader', '--reasoning-effort', process.env.OPENCRAFT_GROK_EFFORT || 'medium', ...(modelOf(info) ? ['--model', modelOf(info)] : []), '--agent-profile', f, 'stdio'] };
+    fs.writeFileSync(f, `---\nname: opencraft\ndescription: Designs Minecraft builds with the OpenCraft tools\ntools: search_tool, use_tool\n---\n${system}\n\n${READY}\n`);
+    // Buildings in pictures are measured by the tools, which leaves little to think about.
+    return { args: ['agent', '--no-leader', '--reasoning-effort', process.env.OPENCRAFT_GROK_EFFORT || (measured ? 'low' : 'medium'), ...(modelOf(info) ? ['--model', modelOf(info)] : []), '--agent-profile', f, 'stdio'] };
   }, { signal, env: GROK_ENV });
   let n = 0, speaking = false;
   const waiting = new Map(), send = m => run.p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);

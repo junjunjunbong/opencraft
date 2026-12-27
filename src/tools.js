@@ -17,6 +17,7 @@ import { decode, ruled, sideBySide, outlined, gridded, likeness } from './pictur
 import { readWalls, planesOf, draft } from './walls.js';
 import { solveCamera, solveSizes, orient, project, locate, flatten, surveyWalls, splitAtCorner, facingOf } from './camera.js';
 import { fitBodies, seenOf, pickCamera } from './volumes.js';
+import { chimneys, land, railings, openings } from './around.js';
 
 export const GUIDE = fs.readFileSync(new URL('./guide.md', import.meta.url), 'utf8');
 
@@ -61,7 +62,7 @@ function shot(b, { view, from_layer, to_layer, parts, hide_landscape, zoom, focu
 }
 
 // Pictures to rebuild from. The app fills this before a chat starts; other MCP clients name a file themselves.
-export const session = { pictures: process.env.OPENCRAFT_PICTURES ? JSON.parse(process.env.OPENCRAFT_PICTURES) : [], cameras: {}, read: {}, found: {}, used: null };
+export const session = { pictures: process.env.OPENCRAFT_PICTURES ? JSON.parse(process.env.OPENCRAFT_PICTURES) : [], cameras: {}, read: {}, found: {}, made: {}, used: null };
 const opened = new Map();
 function picture(n = 1) {
   const f = session.pictures[n - 1];
@@ -78,9 +79,14 @@ function over(b, n, box, wide) {
 /** Tell the AI in a number whether a change helped, and where to go back to when it did not. */
 function judge(b, n) {
   const f = likeness(picture(n), b.build, session.cameras[n], buildOnly(b.build)); if (!f) return 'The build cannot be seen from the spot of the picture. Check its position.';
-  const now = Math.round(f.total * 100), before = Object.entries(store.match(b.id)).sort((x, y) => y[1] - x[1])[0];
+  const now = Math.round(f.total * 100), before = Object.entries(store.match(b.id)).sort((x, y) => y[1] - x[1])[0], worse = before && before[1] > now + 1;
   store.match(b.id, b.version, now);
-  return `Match with the picture: ${now} of 100 (colours ${Math.round(f.colour * 100)}, outline ${Math.round(f.outline * 100)}).${before && before[1] > now + 1 ? ` Version ${before[0]} matched better (${before[1]}), so this change made it worse. Continue from that one with base_version ${before[0]}.` : ''}${b.version >= 3 && before && now <= before[1] + 1 ? ' The match no longer improves. If something is still missing, such as the back or the inside, add it in one last edit, then finish.' : ''}`;
+  // Models like to go on polishing. Each round costs a minute or more and hardly ever helps after the first.
+  const next = !before && now < 80 ? 'That is not close yet. Compare the two pictures. When a body is wrong or missing, call create_build again with read_walls for that wall only, pointed at more exactly; otherwise put it right with one edit_build.'
+    : !before ? 'That is close: bodies, roofs, land, doors and railings were measured, so leave them unless the pink outline is clearly off. Now one edit_build with everything that is still missing or has the wrong block, and a simple inside. Then finish.'
+    : worse ? `Version ${before[0]} matched better (${before[1]}), so this change made it worse. If you know why, one more edit with base_version ${before[0]}. Otherwise finish: the best version is kept.`
+      : b.version >= 3 ? 'Finish now with your answer. Further rounds do not help.' : 'Finish now, unless a whole part of the building is still missing or in the wrong place.';
+  return `Match with the picture: ${now} of 100 (colours ${Math.round(f.colour * 100)}, outline ${Math.round(f.outline * 100)}). ${next}`;
 }
 /** What a save returns: laid over the picture when there is one, otherwise a plain view. */
 function result(b, view, from) {
@@ -95,6 +101,7 @@ function result(b, view, from) {
 
 const op = z.object({ type: z.string() }).passthrough();
 const part = z.object({ name: z.string(), kind: z.enum(['build', 'landscape', 'terrain']).optional(), ops: z.array(op) });
+const WALLS = z.array(z.object({ faces: z.enum(['front', 'side']), corners: z.array(z.array(z.number()).length(2)).length(2) })).max(8).optional();
 const id = z.string().describe('Build id, from create_build or list_builds');
 const version = z.number().int().optional().describe('Leave out for the newest version');
 const READ = { readOnlyHint: true, openWorldHint: false }, WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -128,17 +135,29 @@ export const TOOLS = [
       return [text(hits.length ? hits.slice(0, 60).map(n => { const s = catalog().blocks[n].s.filter(x => x[0] !== 'waterlogged'); return n + (s.length ? `[${s.map(([k, v]) => `${k}=${v.join('|')}`).join(', ')}]` : ''); }).join('\n') : `Nothing matches. Closest: ${suggest(words.join('_'), 8).join(', ')}`)];
     } },
 
-  { name: 'create_build', annotations: WRITE, description: 'Create a build from a spec (see guide). Returns a summary, problems, what a survival player can afford, and a picture to check.',
+  { name: 'create_build', annotations: WRITE, description: 'Create a build from a spec (see guide). To rebuild a picture, give name, from_picture and read_walls: the tool measures the picture and saves the first version by itself. Returns a summary, problems, what a survival player can afford, and a picture to check.',
     input: { name: z.string(), seed: z.number().int().optional(), palette: z.record(z.string(), z.string()).optional(), components: z.record(z.string(), z.array(op)).optional(), parts: z.array(part).optional(),
-      use_walls: z.boolean().optional().describe('Start from the bodies, walls and roofs that measure_picture read. Then parts only holds the rest: doors, chimney, railings, details'),
+      read_walls: WALLS.describe('Only with from_picture. Every flat piece of wall you see, also upper floors and wings: front (towards the south) or side, and two opposite corners as seen in the picture, lower one first. Roughly right is enough'),
+      use_walls: z.boolean().optional().describe('Start from what measure_picture read. Not needed with read_walls'),
       from_picture: z.number().int().optional().describe('Number of the picture this build is made from, usually 1. Leave out for other builds') },
-    run: ({ from_picture, use_walls, ...spec }) => {
+    run: ({ from_picture, use_walls, read_walls, ...spec }) => {
       if (from_picture) picture(from_picture);
+      let told = null;
+      if (read_walls?.length) {
+        const n = from_picture ||= 1; delete session.read[n];
+        told = TOOLS.find(t => t.name === 'measure_picture').run({ picture: n, read_walls }).map(c => c.text || '').join('\n');
+        if (!session.read[n]) throw new Error(`${told}\nNothing was saved. Point at one large front wall that is clearly seen, or call measure_picture with points.`);
+        use_walls = true;
+      }
       const walls = use_walls && session.read[from_picture || session.used];
       if (use_walls && !walls) throw new Error('No walls were read yet. Call measure_picture with read_walls first.');
-      spec.parts = [...(walls ? [{ name: 'Walls from the picture', ops: walls }] : []), ...(spec.parts || [])];
+      const own = new Set((spec.parts || []).map(p => p.name));
+      spec.parts = [...(walls || []).filter(p => !own.has(p.name)), ...(spec.parts || [])];
       if (!spec.parts.length) throw new Error('Give parts, or use_walls after measuring a picture.');
-      return result(store.save(spec), 'south-east', from_picture); } },
+      // Pointing again after a poor first draft improves that build instead of starting another one.
+      const n = from_picture || (walls && session.used), again = walls && session.made[n], b = store.save(spec, again && fs.existsSync(path.join(HOME, 'builds', again)) ? again : undefined); if (walls) session.made[n] = b.id;
+      const saved = result(b, 'south-east', from_picture);
+      return told ? [text(told), ...saved] : saved; } },
 
   { name: 'look_at_picture', annotations: READ, description: 'See an attached picture, whole or zoomed in, with a ruler in fractions of the whole picture. Zoom in to count blocks and to read exact positions for measure_picture.',
     input: { picture: z.number().int().min(1).optional().describe('Which picture, 1 if left out'), crop: z.array(z.number()).length(4).optional().describe('[left, top, right, bottom] in fractions, such as [0.4, 0.3, 0.6, 0.6]'), path: z.string().optional().describe('Absolute path of a PNG or JPEG file, when the picture was not attached in the app') },
@@ -163,7 +182,7 @@ export const TOOLS = [
     input: { picture: z.number().int().min(1).optional(),
       points: z.array(z.object({ at: z.array(z.number()).length(3).describe('[x, y, z] corner in space. A block at x 5 reaches from 5 to 6'), seen: z.array(z.number()).length(2).describe('[across, down] in fractions of the picture') })).max(24).optional().describe('8 to 12 corners on both visible sides and at different heights. Guess the numbers roughly; corners on the same line must share the same number'),
       fov: z.number().min(10).max(120).optional().describe('Vertical field of view if known. Minecraft uses 70 unless the player changed it'),
-      read_walls: z.array(z.object({ faces: z.enum(['front', 'side']), corners: z.array(z.array(z.number()).length(2)).length(2) })).max(8).optional().describe('Every flat piece of wall you see, also upper floors, wings and gables: front (towards the south) or side, and two opposite corners as seen in the picture, lower one first. The tool finds how deep the wall stands and reads it block by block'),
+      read_walls: WALLS.describe('Every flat piece of wall you see, also upper floors, wings and gables: front (towards the south) or side, and two opposite corners as seen in the picture, lower one first. The tool finds how deep the wall stands and reads it block by block'),
       drop_walls: z.array(z.number().int().min(1)).optional().describe('Numbers of bodies that were read wrongly and should not be in the build'),
       walls: z.array(z.object({ x: z.number().optional(), y: z.number().optional(), z: z.number().optional(), across: z.array(z.number()).length(2), up: z.array(z.number()).length(2) })).max(5).optional().describe('More planes to see straight on with the block grid: the plane (z, x or y), the range of the columns (across) and of the rows (up) in blocks'),
       find: z.array(z.object({ what: z.string().optional(), seen: z.array(z.number()).length(2), x: z.number().optional(), y: z.number().optional(), z: z.number().optional() })).max(40).optional().describe('Spots to locate, each with the plane it lies on: z for a south wall face, x for an east or west face, y for the ground or a flat top') },
@@ -329,24 +348,42 @@ function readFrom(img, cam, walls, n) {
   // Every front wall becomes a body with a depth and a roof. A side wall that ends at one says how deep it is.
   const facing = walls.filter(w => w.axis === 'z' && cam.eye[2] > w.value), sides = walls.filter(w => !facing.includes(w)), used = new Set();
   const fronts = facing.map(f => { const s = sides.find(s => s.axis === 'x' && f.across.includes(s.value) && s.across[1] === f.value && s.up[0] < f.up[1] && s.up[1] > f.up[0]); if (s) used.add(s); return { ...f, depth: s && s.across[1] - s.across[0] }; });
-  let bodies = [], roofs = [], list = sides, kept = facing;
-  if (fronts.length) { const fit = fitBodies(img, cam, fronts), seen = seenOf(fit.stage, fit.bodies); ({ bodies } = fit); kept = facing.filter((_, i) => fit.keep[i]); roofs = seen.roofs; list = [...seen.walls, ...sides.filter(s => !used.has(s))]; }
+  let bodies = [], roofs = [], list = sides, kept = facing, stage = null;
+  if (fronts.length) { const fit = fitBodies(img, cam, fronts); ({ stage } = fit); bodies = [...fit.bodies, ...chimneys(img, cam, fit.bodies)]; const seen = seenOf(stage, bodies); kept = facing.filter((_, i) => fit.keep[i]); roofs = seen.roofs; list = [...seen.walls, ...sides.filter(s => !used.has(s))]; }
   // The first body gives the numbers: its lower left front corner is x 0, y 1, and it stands on z 0.
   const first = session.found[n] && bodies[0], by = first ? { x: first.x[0], y: first.y[0] - 1, z: first.z[1] } : { x: 0, y: 0, z: 0 };
+  const around = stage && land(stage, bodies, by);
   if (by.x || by.y || by.z) {
     cam = session.cameras[n] = { ...cam, eye: cam.eye.map((v, i) => v - by['xyz'[i]]) }; bodies = bodies.map(b => ({ ...b, ...Object.fromEntries(['x', 'y', 'z'].map(k => [k, b[k].map(v => v - by[k])])) }));
     list = list.map(w => { const o = by[w.axis === 'z' ? 'x' : 'z']; return { ...w, value: w.value - by[w.axis], across: w.across.map(v => v - o), up: w.up.map(v => v - by.y), eaves: w.eaves - by.y }; });
   }
   if (!list.length) return null;
   const reads = readWalls(list.map(w => ({ axis: w.axis, flat: { ...flatten(img, cam, w.axis, w.value, w.across, w.up, 16), mask: w.mask } }))); if (!reads) return null;
-  const d = draft(list, reads, cam.eye, bodies, roofs), to = ([p, q]) => `${p} to ${q - 1}`; session.read[n] = d.ops;
-  if (session.found[n]) session.found[n] = [...bodies.map((b, i) => ({ ...kept[i], value: b.z[1], across: [...b.x], up: [...b.y] })), ...list.filter(w => w.body === undefined)];
+  let d = draft(list, reads, cam.eye, bodies, roofs);
+  const ground = around ? [{ name: 'Land', kind: 'terrain', ops: around.ops }] : [], rails = bodies.length ? railings(img, cam, [...ground, ...d.parts], bodies, y => [...ground, ...draft(list, reads.map((r, i) => ({ ...r, rows: r.rows.map((row, j) => (list[i].body !== undefined && list[i].up[0] === y && list[i].up[1] - 1 - j === y ? row.map(() => null) : row)) })), cam.eye, bodies, roofs).parts]) : [];
+  if (rails.length) {
+    // What was read through a railing is not to be trusted.
+    const bars = new Set(rails.flatMap(r => r.cells.map(c => c.join()))), behind = p => { const v = p.map((c, k) => c - cam.eye[k]), far = Math.hypot(...v); for (let t = far - 0.6; t > 0; t -= 0.2) if (bars.has(p.map((_, k) => Math.floor(cam.eye[k] + (v[k] * t) / far)).join())) return true; return false; };
+    list.forEach((w, i) => reads[i].rows.forEach((r, j) => r.forEach((k, c) => { if (k && behind(w.axis === 'z' ? [w.across[0] + c + 0.5, w.up[1] - 0.5 - j, w.value] : [w.value, w.up[1] - 0.5 - j, w.across[0] + c + 0.5])) r[c] = null; })));
+    d = draft(list, reads, cam.eye, bodies, roofs);
+  }
+  const railing = rails.length ? [{ name: 'Railing', ops: rails.flatMap(r => r.ops) }] : [], open = openings(img, cam, [...ground, ...d.parts, ...railing], list, reads, bodies);
+  if (open.windows.length) {
+    // Small windows were read as some block. Named rightly they also go on round the back.
+    const glass = new Map(open.windows.flatMap(p => p.at.map(c => [c.join(), p.block])));
+    list.forEach((w, i) => { const deep = cam.eye['xyz'.indexOf(w.axis)] > w.value ? w.value - 1 : w.value; reads[i].rows.forEach((r, j) => r.forEach((k, c) => { const y = w.up[1] - 1 - j, p = w.across[0] + c, name = k && glass.get((w.axis === 'z' ? [p, y, deep] : [deep, y, p]).join()); if (name) r[c] = { ...k, name, sure: 1 }; })); });
+    d = draft(list, reads, cam.eye, bodies, roofs);
+  }
+  d.parts.push(...railing, ...(open.doors.length ? [{ name: 'Door', ops: open.doors.map(p => ({ type: 'door', ...p })) }] : []));
+  const to = ([p, q]) => `${p} to ${q - 1}`; session.read[n] = [...ground, ...d.parts];
+  if (session.found[n]) session.found[n] = [...bodies.filter(b => !b.chimney).map((b, i) => ({ ...kept[i], value: b.z[1], across: [...b.x], up: [...b.y] })), ...list.filter(w => w.body === undefined)];
   const roof = b => ({ none: `closed on top with ${b.wall}`, flat: `flat roof of ${b.block} at y ${b.y[1]}`, hip: `hip roof of ${b.block}` }[b.roof.style] || `gable roof of ${b.block}, ridge along ${b.roof.style[6]}`) + (/gable|hip/.test(b.roof.style) ? ` from y ${b.y[1]}${b.roof.steep ? ', steep' : ''}` : '') + (b.roof.over ? `, overhang ${b.roof.over}` : '');
   const map = m => [`${m.axis === 'z' ? 'Front' : 'Side'}, block layer ${m.axis} ${m.at}, ${m.axis === 'x' ? 'z' : 'x'} from ${m.across[0]} to ${m.across[1] - 1}:`, ...m.rows.map((r, j) => `y ${String(m.up[1] - 1 - j).padStart(2)}  ${r}`)].join('\n');
   const lost = facing.length - kept.length;
   return [...(lost ? [`${lost} piece${lost > 1 ? 's' : ''} you pointed at did not turn out to be a wall.`] : []), `Read block by block (. hidden or nothing, ? unclear): ${Object.entries(d.key).map(([c, b]) => `${c} ${b}`).join(', ')}`,
-    ...d.bodies.flatMap((b, i) => [`Body ${i + 1}: x ${to(b.x)}, y ${to(b.y)}, z ${to(b.z)}, walls of ${b.wall}, ${roof(b)}.`, ...d.maps.filter(m => m.body === i).map(map)]), ...d.maps.filter(m => m.body === undefined).map(map),
-    'create_build with use_walls true starts from exactly these bodies, walls and roofs, so do not write them yourself. Add only what is missing: doors, chimneys, railings, paths, corrections. A body is missing: call again with read_walls; one is wrong: drop_walls with its number.'].join('\n');
+    ...d.bodies.flatMap((b, i) => [b.chimney ? `Chimney: x ${to(b.x)}, z ${to(b.z)}, up to y ${b.y[1] - 1}, of ${b.wall}.` : `Body ${i + 1}: x ${to(b.x)}, y ${to(b.y)}, z ${to(b.z)}, walls of ${b.wall}, ${roof(b)}.`, ...(b.chimney ? [] : d.maps.filter(m => m.body === i).map(map))]), ...d.maps.filter(m => m.body === undefined).map(map),
+    ...open.doors.map(p => `Door: ${p.block} at ${p.at.join(', ')}, facing ${p.facing}.`), ...rails.map(r => `Railing of ${r.block} at y ${r.y}, ${r.cells.length} blocks along the open edge.`), ...(around ? [`Land: ${around.base} at y 0${around.notes.length ? `, on it ${around.notes.map(p => `${p.name} (x ${p.x[0]} to ${p.x[1]}, z ${p.z[0]} to ${p.z[1]})`).join(', ')}` : ''}.`] : []),
+    'Windows, foundation, beams and corner posts go on round the hidden sides.'].join('\n');
 }
 /** The largest front and side wall among measured corners, with some room around them. */
 function mainWalls(points) {

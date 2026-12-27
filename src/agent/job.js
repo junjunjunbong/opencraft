@@ -46,18 +46,19 @@ export async function start({ text, images = [], build = null }) {
 
 /** Prepare pictures so that a model can point at things precisely: buildings with a ruler, inventories slot by slot. */
 function prepare(images) {
-  const shown = [], notes = [], png = b => ({ type: 'image/png', data: b.toString('base64') });
+  const shown = [], notes = []; let buildings = 0; const png = b => ({ type: 'image/png', data: b.toString('base64') });
   images.forEach((i, n) => {
     const name = `picture ${n + 1}`;
     try {
       const img = decode(Buffer.from(i.data, 'base64')), slots = findSlots(img);
       if (slots) { const sheets = slotSheets(img, slots); shown.push(i, ...sheets.map(png)); notes.push(`${name}, an inventory with ${slots.length} slots, then its ${slots.filter(s => s.full).length} occupied slots enlarged and numbered. The amount stands in the lower right corner of a slot; without one it holds 1`); return; }
+      buildings++;
       const box = subject(img), close = (box[2] - box[0]) * (box[3] - box[1]) < 0.7;
       shown.push(png(ruled(img)), ...(close ? [png(ruled(img, box))] : []));
       notes.push(`${name} with a ruler in fractions of the whole picture${close ? `, then the same picture zoomed in to [${box.map(v => v.toFixed(2)).join(', ')}], with the ruler still counting the whole picture` : ''}`);
     } catch { shown.push(i); notes.push(`${name} as it is`); }
   });
-  return { shown, notes };
+  return { shown, notes, measured: buildings > 0 && buildings === images.length };
 }
 
 async function work(p, { text, images, build, chat, mine }, abort) {
@@ -66,7 +67,7 @@ async function work(p, { text, images, build, chat, mine }, abort) {
   const shelf = path.join(HOME, 'pictures'), kept = build && store.reference(build);
   fs.rmSync(shelf, { recursive: true, force: true });
   fs.mkdirSync(shelf, { recursive: true });
-  Object.assign(session, { cameras: {}, read: {}, found: {}, used: null, looks: 0, pictures: images.map((i, n) => { const f = path.join(shelf, `${n + 1}.${i.type.split('/')[1]}`); fs.writeFileSync(f, Buffer.from(i.data, 'base64')); return f; }) });
+  Object.assign(session, { cameras: {}, read: {}, found: {}, made: {}, used: null, looks: 0, pictures: images.map((i, n) => { const f = path.join(shelf, `${n + 1}.${i.type.split('/')[1]}`); fs.writeFileSync(f, Buffer.from(i.data, 'base64')); return f; }) });
   // Changing a build that came from a picture: keep that picture at hand.
   if (!images.length && kept) { session.pictures = [kept]; const cam = store.camera(build); if (cam) session.cameras[1] = cam; }
   const last = () => j.steps.at(-1);
@@ -81,7 +82,7 @@ async function work(p, { text, images, build, chat, mine }, abort) {
   const follow = e => { if (e.type === 'build' && (e.id === build || !versions.has(e.id))) { j.saved = e.id; tell(true); } };
   events.on('event', follow);
   try {
-    await (p.kind === 'cli' ? CLI[p.id] : API[p.kind])({ p, system: SYSTEM, prompt: request(text, { build, chat, pictures: ready.notes }), images: ready.shown, on, signal: abort.signal });
+    await (p.kind === 'cli' ? CLI[p.id] : API[p.kind])({ p, system: SYSTEM, prompt: request(text, { build, chat, pictures: ready.notes }), images: ready.shown, measured: ready.measured, on, signal: abort.signal });
     j.state = abort.signal.aborted ? 'stopped' : 'done';
   } catch (e) {
     j.state = e.code === 'stopped' || abort.signal.aborted ? 'stopped' : 'failed';

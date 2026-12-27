@@ -53,7 +53,7 @@ export function stage(img, cam, bodies, size = 9000) {
   return { img, cam, box, w: small.w, h: small.h, n, rgb: small.rgb, dirs, away, from, dim, cell: new Uint8Array(dim[0] * dim[1] * dim[2]), shape: new Uint8Array(dim[0] * dim[1] * dim[2]), seen: new Uint8Array(n) };
 }
 /** Difference between two colours, 1 when they have nothing in common. */
-const apart = (a, i, b, j) => { const r = a[i] - b[j], g = a[i + 1] - b[j + 1], c = a[i + 2] - b[j + 2]; return Math.min(1, Math.sqrt(r * r + g * g + c * c) / 62); };
+export const apart = (a, i, b, j) => { const r = a[i] - b[j], g = a[i + 1] - b[j + 1], c = a[i + 2] - b[j + 2]; return Math.min(1, Math.sqrt(r * r + g * g + c * c) / 62); };
 
 function build(S, bodies) {
   const { from, dim, cell, shape } = S; cell.fill(0);

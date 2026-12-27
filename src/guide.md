@@ -13,14 +13,14 @@ A build is a JSON spec: a palette, and parts made of operations. You design in a
 
 The goal is a build that lies exactly over the picture. You say what belongs together, the tools measure. Never count blocks along a wall and never work out perspective in your head: both are slow and wrong.
 
-1. **Call `measure_picture` right away** with `read_walls` and nothing else: two opposite corners of every flat piece of wall, read off the ruler of the attached pictures. Roughly right is enough, so do not zoom in first, and count nothing: the tool finds the camera, the sizes, how deep every body is, its roof and the blocks.
+1. **Call `create_build` right away** with `name`, `from_picture` and `read_walls`, and nothing else: two opposite corners of every flat piece of wall, read off the ruler of the attached pictures. Roughly right is enough, so do not zoom in first, and count nothing. The tool finds the camera, how large and how deep every body is, its roof, chimney, door, windows and railings, the blocks, and the land with its paths and pools. It saves all that as version 1.
    - `front` is every wall that runs along with the largest wall facing the viewer, `side` every wall that runs away from the viewer. The fronts matter most: every part of the building needs one, also an upper floor, a wing or a shed. One piece is one flat face.
-   - Leave out roofs, and pieces hidden behind something else.
-2. **Take over what it read.** It returns every body with its position, depth and roof, and its walls as letters, one per block. `create_build` with `from_picture` and `use_walls` starts from exactly that. Do not type it again. A body is missing? Call again with `read_walls` for that piece only. `walls` shows any plane straight on as a picture: the plane of a gable shows the roof steps, y 1 shows paths.
-3. **Build at once**: `use_walls`, plus in `parts` only what it does not know: the door, a chimney, railings, wrong blocks. The land comes along too: a `ground` of grass with its surface at y 0 in a part of kind `terrain`, and in that same layer the terraces, paths and pools you see. Without it the house and the pool hang in the air.
-4. **Compare and correct.** Every save is laid over the picture. The pink outline must sit on the edges you see. Bodies and roofs from the tool are usually right to the block, so move one only where the outline is clearly off by a block or more. Note every gap at once, then fix them all in one edit. The match number tells whether an edit helped; when it fell, go back with `base_version` and change less. One or two edits are normal. Then stop: polishing on costs time and seldom helps.
+   - Leave out roofs, chimneys, railings, and pieces hidden behind something else.
+2. **Look once.** The answer shows the picture next to version 1, with the pink outline of the build on the picture, and says how well they match. Do not measure again what already lies right.
+3. **One `edit_build` with all that is left**: wrong blocks, a door or window it missed, a part that is off by a block, something simple inside. New parts lie on top of the measured ones, so never write walls, roofs or land again.
+4. **Finish.** The answer to each save says whether to go on. When an edit made the match worse, go back with `base_version`, or leave it: the best version is kept. More rounds cost the person minutes and hardly ever help.
 5. **Name the blocks** by colour and texture, through `$palette` names, so a wrong guess is a one-line fix.
-6. **Complete what is hidden.** Continue roof and walls in the same rhythm, repeat the window spacing, close the back, and give it a plausible inside. Tell the person which sides you inferred.
+6. **What is hidden** is closed the way the seen sides are. Tell the person which sides you inferred.
 
 Several pictures of one building: measure each with the same coordinates and its own `picture` number, and take every side from the picture that shows it best.
 
